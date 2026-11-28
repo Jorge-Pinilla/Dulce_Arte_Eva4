@@ -142,10 +142,13 @@ class AutorizacionPorRolTest(BaseAPITest):
                                  format='json')
         self.assertEqual(resp.status_code, 403)
 
-    def test_cocinero_no_crea_productos(self):
-        self.login('COCINERO')
-        resp = self.client.post('/api/productos/', {'nombre': 'Nueva', 'precio_base': 1000}, format='json')
-        self.assertEqual(resp.status_code, 403)
+    def test_vendedor_y_repartidor_no_crean_productos(self):
+        for rol in ('VENDEDOR', 'REPARTIDOR'):
+            self.login(rol)
+            resp = self.client.post('/api/productos/', {
+                'nombre': 'Nueva', 'precio_base': 10000,
+                'receta': [{'insumo': self.harina.id, 'cantidad_necesaria': '0.10'}]}, format='json')
+            self.assertEqual(resp.status_code, 403)
 
     def test_superusuario_tiene_acceso_total(self):
         User.objects.create_superuser(username='root', password=PASSWORD, email='r@r.cl')
@@ -286,3 +289,72 @@ class SinBarraFinalTest(BaseAPITest):
         self.assertEqual(self.client.get('/api/insumos').status_code, 200)
         self.assertEqual(self.client.get(f'/api/insumos/{self.harina.id}').status_code, 200)
         self.assertEqual(self.client.get('/api/health').status_code, 200)
+
+
+class CatalogoTest(BaseAPITest):
+    def receta(self):
+        return [
+            {'insumo': self.harina.id, 'cantidad_necesaria': '0.30'},
+            {'insumo': self.huevos.id, 'cantidad_necesaria': '2'},
+        ]
+
+    def test_cocinero_crea_torta_con_receta(self):
+        self.login('COCINERO')
+        resp = self.client.post('/api/productos/', {
+            'nombre': 'Torta Selva Negra', 'descripcion': 'Con guindas', 'precio_base': 24990,
+            'receta': self.receta()}, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(len(resp.data['ingredientes']), 2)
+        self.assertNotIn('receta', resp.data)
+        producto = Producto.objects.get(nombre='Torta Selva Negra')
+        self.assertEqual(producto.ingredientes.count(), 2)
+
+    def test_nueva_torta_descuenta_su_receta_al_venderla(self):
+        self.login('ADMIN')
+        producto_id = self.client.post('/api/productos/', {
+            'nombre': 'Torta Nueva', 'precio_base': 15000, 'receta': self.receta()}, format='json').data['id']
+        self.login('VENDEDOR')
+        resp = self.client.post('/api/pedidos/', self.datos_pedido(producto=producto_id), format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.harina.refresh_from_db(); self.huevos.refresh_from_db()
+        self.assertEqual(self.harina.stock_actual, Decimal('0.70'))
+        self.assertEqual(self.huevos.stock_actual, Decimal('6.00'))
+
+    def test_validaciones_del_catalogo(self):
+        self.login('COCINERO')
+        sin_receta = self.client.post('/api/productos/', {'nombre': 'Sin receta', 'precio_base': 9990}, format='json')
+        self.assertEqual(sin_receta.status_code, 400)
+        self.assertIn('receta', sin_receta.data)
+
+        repetidos = self.client.post('/api/productos/', {
+            'nombre': 'Repetidos', 'precio_base': 9990,
+            'receta': [{'insumo': self.harina.id, 'cantidad_necesaria': '1'},
+                       {'insumo': self.harina.id, 'cantidad_necesaria': '2'}]}, format='json')
+        self.assertEqual(repetidos.status_code, 400)
+
+        nombre_duplicado = self.client.post('/api/productos/', {
+            'nombre': 'torta test', 'precio_base': 9990, 'receta': self.receta()}, format='json')
+        self.assertEqual(nombre_duplicado.status_code, 400)
+        self.assertIn('nombre', nombre_duplicado.data)
+
+        precio_bajo = self.client.post('/api/productos/', {
+            'nombre': 'Barata', 'precio_base': 10, 'receta': self.receta()}, format='json')
+        self.assertEqual(precio_bajo.status_code, 400)
+        self.assertEqual(Producto.objects.count(), 1)
+
+    def test_editar_receta_reemplaza_ingredientes(self):
+        self.login('COCINERO')
+        resp = self.client.patch(f'/api/productos/{self.torta.id}/', {
+            'precio_base': 21990,
+            'receta': [{'insumo': self.huevos.id, 'cantidad_necesaria': '3'}]}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.data['precio_base'], 21990)
+        self.assertEqual([i['insumo'] for i in resp.data['ingredientes']], [self.huevos.id])
+
+    def test_solo_gestion_elimina_y_no_si_tiene_pedidos(self):
+        self.login('COCINERO')
+        self.assertEqual(self.client.delete(f'/api/productos/{self.torta.id}/').status_code, 403)
+        Pedido.objects.create(cliente=self.usuarios['VENDEDOR'], producto=self.torta,
+                              detalles_diseno='diseño', fecha_entrega=timezone.now() + timedelta(days=1))
+        self.login('DUENO')
+        self.assertEqual(self.client.delete(f'/api/productos/{self.torta.id}/').status_code, 409)

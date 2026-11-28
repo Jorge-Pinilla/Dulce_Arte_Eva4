@@ -16,6 +16,7 @@
         { href: 'dashboard.html', icono: 'bi-house-door-fill', texto: 'Inicio', roles: Object.keys(ROLES) },
         { href: 'kanban.html', icono: 'bi-kanban-fill', texto: 'Kanban', roles: ['VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'nuevo-pedido.html', icono: 'bi-plus-circle-fill', texto: 'Nuevo Pedido', roles: ['VENDEDOR', 'DUENO', 'ADMIN'] },
+        { href: 'catalogo.html', icono: 'bi-cake2-fill', texto: 'Catálogo', roles: ['COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'inventario.html', icono: 'bi-box-seam-fill', texto: 'Inventario (BOM)', roles: ['COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'despachos.html', icono: 'bi-truck-front-fill', texto: 'Despachos', roles: ['REPARTIDOR', 'DUENO', 'ADMIN'] },
     ];

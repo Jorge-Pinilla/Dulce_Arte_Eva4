@@ -191,11 +191,12 @@ class InsumoViewSet(viewsets.ModelViewSet):
 
 
 class ProductoViewSet(viewsets.ModelViewSet):
+    """Catálogo de tortas con su receta BOM. Crear y editar: Cocinero, Dueño y Admin."""
     queryset = Producto.objects.prefetch_related('ingredientes__insumo')
     serializer_class = ProductoSerializer
     permission_classes = [IsAuthenticated, PermisoPorRol]
     roles_lectura = TODOS
-    roles_escritura = GESTION
+    roles_escritura = ('COCINERO', 'DUENO', 'ADMIN')
     roles_borrado = GESTION
     search_fields = ['nombre']
 
@@ -212,8 +213,8 @@ class RecetaBOMViewSet(viewsets.ModelViewSet):
     serializer_class = RecetaBOMSerializer
     permission_classes = [IsAuthenticated, PermisoPorRol]
     roles_lectura = ('VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN')
-    roles_escritura = GESTION
-    roles_borrado = GESTION
+    roles_escritura = ('COCINERO', 'DUENO', 'ADMIN')
+    roles_borrado = ('COCINERO', 'DUENO', 'ADMIN')
     filterset_fields = ['producto', 'insumo']
 
 

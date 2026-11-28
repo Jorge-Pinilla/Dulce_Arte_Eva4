@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -101,18 +102,82 @@ class RecetaBOMSerializer(serializers.ModelSerializer):
         fields = ['id', 'producto', 'insumo', 'insumo_nombre', 'unidad_medida', 'cantidad_necesaria']
 
 
+class IngredienteEntradaSerializer(serializers.Serializer):
+    """Un ingrediente de la receta al crear/editar un producto."""
+    insumo = serializers.PrimaryKeyRelatedField(queryset=Insumo.objects.all())
+    cantidad_necesaria = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
+
+
 class ProductoSerializer(serializers.ModelSerializer):
+    """
+    Producto del catálogo con su receta (BOM).
+    - Lectura: 'ingredientes' muestra la receta con nombre y unidad de cada insumo.
+    - Escritura: 'receta' = [{"insumo": 1, "cantidad_necesaria": "0.50"}, ...]
+      Se guarda todo en una transacción: o se crea el producto con su receta, o nada.
+    """
     ingredientes = RecetaBOMSerializer(many=True, read_only=True)
+    receta = IngredienteEntradaSerializer(many=True, write_only=True, required=False)
+    tiene_pedidos = serializers.SerializerMethodField()
 
     class Meta:
         model = Producto
-        fields = ['id', 'nombre', 'descripcion', 'precio_base', 'ingredientes']
+        fields = ['id', 'nombre', 'descripcion', 'precio_base', 'ingredientes', 'receta', 'tiene_pedidos']
+
+    def get_tiene_pedidos(self, obj):
+        return obj.pedido_set.exists()
 
     def validate_nombre(self, valor):
         valor = valor.strip()
         if len(valor) < 3:
             raise serializers.ValidationError('El nombre debe tener al menos 3 caracteres.')
+        repetido = Producto.objects.filter(nombre__iexact=valor)
+        if self.instance is not None:
+            repetido = repetido.exclude(pk=self.instance.pk)
+        if repetido.exists():
+            raise serializers.ValidationError('Ya existe un producto con ese nombre en el catálogo.')
         return valor
+
+    def validate_precio_base(self, valor):
+        if valor < 1000:
+            raise serializers.ValidationError('El precio debe ser de al menos $1.000.')
+        return valor
+
+    def validate_receta(self, receta):
+        if not receta:
+            raise serializers.ValidationError('La receta debe tener al menos un ingrediente.')
+        ids = [item['insumo'].id for item in receta]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError('Hay ingredientes repetidos en la receta.')
+        return receta
+
+    def validate(self, attrs):
+        if self.instance is None and 'receta' not in attrs:
+            raise serializers.ValidationError({'receta': 'Debes indicar los ingredientes de la receta.'})
+        return attrs
+
+    def _guardar_receta(self, producto, receta):
+        RecetaBOM.objects.filter(producto=producto).delete()
+        RecetaBOM.objects.bulk_create([
+            RecetaBOM(producto=producto, insumo=item['insumo'], cantidad_necesaria=item['cantidad_necesaria'])
+            for item in receta
+        ])
+
+    def create(self, validated_data):
+        receta = validated_data.pop('receta')
+        with transaction.atomic():
+            producto = Producto.objects.create(**validated_data)
+            self._guardar_receta(producto, receta)
+        return producto
+
+    def update(self, instance, validated_data):
+        receta = validated_data.pop('receta', None)
+        with transaction.atomic():
+            producto = super().update(instance, validated_data)
+            if receta is not None:
+                # Cambiar la receta solo afecta a los pedidos futuros: el stock
+                # de los pedidos ya registrados se descontó con la receta anterior.
+                self._guardar_receta(producto, receta)
+        return producto
 
 
 # ---------------------------------------------------------------------------

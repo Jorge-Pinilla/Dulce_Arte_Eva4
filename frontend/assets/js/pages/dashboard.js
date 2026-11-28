@@ -22,6 +22,9 @@
         { href: 'kanban.html', icono: 'bi-layout-three-columns', titulo: 'Tablero Kanban',
           texto: 'Controla el avance de los pasteles en las distintas estaciones de cocina (Recibido, Preparación, Horneado, Calidad).',
           roles: ['VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN'] },
+        { href: 'catalogo.html', icono: 'bi-cake2-fill', titulo: 'Catálogo de Tortas',
+          texto: 'Agrega nuevas tortas a la carta con su precio y su receta: los ingredientes del inventario que gasta cada una.',
+          roles: ['COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'inventario.html', icono: 'bi-box-seam-fill', titulo: 'Inventario & BOM',
           texto: 'Visualiza el stock de insumos en bodega en tiempo real y gestiona niveles críticos tras el descuento de cada pedido.',
           roles: ['COCINERO', 'DUENO', 'ADMIN'] },
@@ -29,8 +32,10 @@
           texto: 'Módulo para repartidores con carga de comprobantes fotográficos, firmas digitales y gestión de entregas listos.',
           roles: ['REPARTIDOR', 'DUENO', 'ADMIN'] },
     ];
-    document.getElementById('modulos').innerHTML = modulos.filter(m => puede(m.roles)).map(m => `
-        <div class="col-md-4">
+    const visibles = modulos.filter(m => puede(m.roles));
+    const columna = visibles.length === 4 ? 'col-md-6 col-xl-3' : 'col-md-4';
+    document.getElementById('modulos').innerHTML = visibles.map(m => `
+        <div class="${columna}">
             <a href="${m.href}" class="text-decoration-none">
                 <div class="card module-card h-100 p-4 shadow-sm">
                     <div class="d-flex align-items-center justify-content-between mb-3">
