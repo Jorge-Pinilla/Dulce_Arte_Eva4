@@ -297,6 +297,14 @@
 
     <!-- Contenido Principal -->
     <main class="container-fluid px-4 flex-grow-1 my-3">
+        {% if messages and request.resolver_match.url_name != 'registro' and request.resolver_match.url_name != 'crear_pedido' %}
+            {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %} alert-dismissible fade show rounded-4 shadow-sm" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+            </div>
+            {% endfor %}
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
 

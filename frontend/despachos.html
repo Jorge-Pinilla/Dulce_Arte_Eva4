@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dulce Arte - Despachos</title>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/css/dulcearte.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+    <main class="container-fluid px-4 flex-grow-1 my-3">
+        <div class="d-flex justify-content-between align-items-end mb-4">
+            <div>
+                <h2 class="fw-bold text-dark mb-1">Rutas de Despacho Activas</h2>
+                <p class="text-muted mb-0">Gestiona las entregas asignadas, firma digitalmente la recepción o sube el comprobante fotográfico.</p>
+            </div>
+            <button type="button" class="btn btn-brand-primary shadow-sm d-none" data-bs-toggle="modal" data-bs-target="#asignarDespachoModal" id="btnAsignar">
+                <i class="bi bi-plus-lg me-1"></i> Asignar Manual
+            </button>
+        </div>
+
+        <div class="row g-4" id="listaDespachos">
+            <div class="col-12 text-center py-5 text-muted">Cargando rutas desde la API...</div>
+        </div>
+
+        <!-- Entregas confirmadas: las imágenes vienen de S3 con URL prefirmada -->
+        <div class="mt-5">
+            <h5 class="fw-bold mb-1" style="color: #3c133a;">Entregas confirmadas recientes</h5>
+            <p class="text-muted small mb-3">Comprobantes y firmas almacenados en Amazon S3 (cifrados con SSE-S3, acceso por URL prefirmada).</p>
+            <div class="row g-3" id="listaEntregados"></div>
+        </div>
+
+        <!-- Modal para Completar Despacho (Firma / Foto) -->
+        <div class="modal fade" id="completarDespachoModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4 bg-white">
+                        <h5 class="modal-title fw-bold text-dark">Confirmar Entrega <span id="modalPedidoId" class="text-muted fs-6 ms-1"></span></h5>
+                        <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form id="formCompletarDespacho">
+                        <div class="modal-body px-4 py-3">
+                            <p class="text-muted small mb-4">Para finalizar la ruta, el cliente debe firmar la pantalla o debes adjuntar una fotografía del comprobante de entrega en el domicilio.</p>
+                            <ul class="nav nav-pills mb-3 nav-fill" role="tablist">
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link active rounded-pill fw-semibold" data-bs-toggle="pill" data-bs-target="#pills-firma" type="button" role="tab">Firma Digital</button>
+                                </li>
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link rounded-pill fw-semibold" data-bs-toggle="pill" data-bs-target="#pills-foto" type="button" role="tab">Comprobante Fotográfico</button>
+                                </li>
+                            </ul>
+                            <div class="tab-content">
+                                <div class="tab-pane fade show active" id="pills-firma" role="tabpanel">
+                                    <label class="info-label mb-2">Firma del Cliente</label>
+                                    <canvas id="firmaCanvas" height="200"></canvas>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary mt-2 rounded-pill fw-semibold" id="btnLimpiarFirma">
+                                        <i class="bi bi-eraser-fill me-1"></i> Limpiar Firma
+                                    </button>
+                                </div>
+                                <div class="tab-pane fade" id="pills-foto" role="tabpanel">
+                                    <label class="info-label mb-2" for="fotoComprobante">Subir Fotografía (JPG, PNG o WEBP, máx. 5 MB)</label>
+                                    <input class="form-control rounded-3" type="file" id="fotoComprobante" accept="image/jpeg,image/png,image/webp" capture="environment">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pb-4 px-4 bg-white">
+                            <button type="button" class="btn btn-light rounded-pill px-4 fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-brand-primary rounded-pill px-4 fw-semibold" id="btnProcesarEntrega">Confirmar Entrega</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal para Asignar Despacho Manual (Dueño / Admin) -->
+        <div class="modal fade" id="asignarDespachoModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark">Asignar Despacho Manual</h5>
+                        <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form id="formAsignar">
+                        <div class="modal-body px-4 py-3">
+                            <div class="mb-3">
+                                <label class="info-label" for="asignarPedido">Seleccionar Pedido (Estado: Listo, sin ruta)</label>
+                                <select class="form-select rounded-3" id="asignarPedido" required></select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="info-label" for="asignarRepartidor">Repartidor (opcional)</label>
+                                <select class="form-select rounded-3" id="asignarRepartidor"><option value="">Sin asignar</option></select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="info-label" for="asignarDireccion">Dirección de Entrega</label>
+                                <input type="text" class="form-control rounded-3" id="asignarDireccion" placeholder="Ej: Av. Principal 123" required minlength="5">
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pb-4 px-4">
+                            <button type="submit" class="btn btn-brand-primary rounded-pill w-100 fw-semibold">Asignar a Ruta</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script src="assets/js/pages/despachos.js"></script>
+</body>
+</html>

@@ -1,9 +1,22 @@
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth import login, logout, authenticate
-from django.contrib.auth.decorators import login_required
+import base64
+import binascii
+import uuid
+from decimal import Decimal, InvalidOperation
+
 from django.contrib import messages
+from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
-from .models import Pedido, Insumo, Despacho, Producto, RecetaBOM, User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.shortcuts import render, redirect, get_object_or_404
+from django.utils.dateparse import parse_datetime
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from . import servicios
+from .models import ESTADOS_KANBAN, Pedido, Insumo, Despacho, Producto, RecetaBOM, User
 
 # Multiplicador base para garantizar stock inicial suficiente para 15 pasteles
 CANTIDAD_PASTELES_STOCK = 15
@@ -190,27 +203,51 @@ def inicializar_bodega_completa():
             )
 
 
+def rol_efectivo(user):
+    """Un superusuario (createsuperuser) se trata siempre como ADMIN."""
+    return 'ADMIN' if user.is_superuser else user.role
+
+
+def tiene_rol(request, roles, mensaje='No tienes permisos para realizar esta acción.'):
+    if rol_efectivo(request.user) in roles:
+        return True
+    messages.error(request, mensaje)
+    return False
+
+
 # --- AUTENTICACIÓN Y REGISTRO ---
 
 def registro_view(request):
-    """Permite el registro de nuevos usuarios seleccionando su rol."""
+    """Registro de nuevos usuarios. Solo roles operativos: ADMIN y DUEÑO los asigna un administrador."""
     if request.user.is_authenticated:
         return redirect('dashboard')
-        
+
     if request.method == 'POST':
-        username = request.POST.get('username')
-        email = request.POST.get('email')
-        password = request.POST.get('password')
+        username = (request.POST.get('username') or '').strip()
+        email = (request.POST.get('email') or '').strip()
+        password = request.POST.get('password') or ''
         role = request.POST.get('role')
 
-        if User.objects.filter(username=username).exists():
+        if not username or not email or not password:
+            messages.error(request, 'Todos los campos son obligatorios.')
+        elif role not in User.ROLES_AUTOREGISTRO:
+            # Antes cualquiera podía registrarse como ADMIN (escalamiento de privilegios).
+            messages.error(request, 'Rol no permitido para el registro público.')
+        elif User.objects.filter(username=username).exists():
             messages.error(request, 'El nombre de usuario ya está registrado.')
         else:
-            user = User.objects.create_user(username=username, email=email, password=password, role=role)
-            login(request, user)
-            messages.success(request, f'¡Bienvenido/a {username}! Registro exitoso.')
-            return redirect('dashboard')
-            
+            try:
+                validate_password(password, user=User(username=username, email=email))
+            except ValidationError as exc:
+                for error in exc.messages:
+                    messages.error(request, error)
+            else:
+                # create_user guarda la contraseña con hash (PBKDF2/Argon2), nunca en texto plano.
+                user = User.objects.create_user(username=username, email=email, password=password, role=role)
+                login(request, user)
+                messages.success(request, f'¡Bienvenido/a {username}! Registro exitoso.')
+                return redirect('dashboard')
+
     return render(request, 'registro.html')
 
 
@@ -218,7 +255,7 @@ def login_view(request):
     """Inicio de sesión en el sistema Dulce Arte."""
     if request.user.is_authenticated:
         return redirect('dashboard')
-        
+
     if request.method == 'POST':
         form = AuthenticationForm(request, data=request.POST)
         if form.is_valid():
@@ -229,7 +266,7 @@ def login_view(request):
             messages.error(request, 'Usuario o contraseña incorrectos.')
     else:
         form = AuthenticationForm()
-        
+
     return render(request, 'login.html', {'form': form})
 
 
@@ -250,19 +287,19 @@ def dashboard_view(request):
 @login_required
 def kanban_view(request):
     """Tablero Kanban para cocina y taller. Accesible para Vendedor, Cocinero, Dueño y Admin."""
-    if request.user.role not in ['VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN']:
-        messages.error(request, 'No tienes permisos para acceder al tablero Kanban.')
+    if not tiene_rol(request, ['VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN'],
+                     'No tienes permisos para acceder al tablero Kanban.'):
         return redirect('dashboard')
-        
-    pedidos = Pedido.objects.exclude(estado='DESPACHADO').order_by('fecha_entrega')
-    return render(request, 'kanban.html', {'pedidos': pedidos})
+
+    pedidos = Pedido.objects.select_related('producto', 'cliente').exclude(estado='DESPACHADO').order_by('fecha_entrega')
+    return render(request, 'kanban.html', {'pedidos': pedidos, 'estados': ESTADOS_KANBAN})
 
 
 @login_required
 def inventario_view(request):
     """Vista de stock de insumos (BOM). Accesible para Cocinero, Dueño y Admin."""
-    if request.user.role not in ['COCINERO', 'DUENO', 'ADMIN']:
-        messages.error(request, 'No tienes permisos para gestionar el inventario (BOM).')
+    if not tiene_rol(request, ['COCINERO', 'DUENO', 'ADMIN'],
+                     'No tienes permisos para gestionar el inventario (BOM).'):
         return redirect('dashboard')
 
     inicializar_bodega_completa()
@@ -273,22 +310,20 @@ def inventario_view(request):
 @login_required
 def despachos_view(request):
     """Muestra las rutas activas solo para pedidos que están 'LISTO' para despacho."""
-    if request.user.role not in ['REPARTIDOR', 'DUENO', 'ADMIN']:
-        messages.error(request, 'No tienes permisos para acceder al módulo de despachos.')
+    if not tiene_rol(request, ['REPARTIDOR', 'DUENO', 'ADMIN'],
+                     'No tienes permisos para acceder al módulo de despachos.'):
         return redirect('dashboard')
 
-    # Filtra los despachos mostrando solo aquellos cuyo pedido asociado esté en estado 'LISTO'
-    despachos = Despacho.objects.filter(
-        confirmacion_firma=False, 
+    despachos = Despacho.objects.select_related('pedido__producto').filter(
+        confirmacion_firma=False,
         pedido__estado='LISTO'
     ).order_by('pedido__fecha_entrega')
-    
-    # Filtra los pedidos manuales que estén en estado 'LISTO' pero sin despacho asignado
+
     pedidos_sin_despacho = Pedido.objects.filter(
-        despacho__isnull=True, 
+        despacho__isnull=True,
         estado='LISTO'
     ).order_by('fecha_entrega')
-    
+
     return render(request, 'despachos.html', {
         'despachos': despachos,
         'pedidos_sin_despacho': pedidos_sin_despacho
@@ -298,112 +333,130 @@ def despachos_view(request):
 @login_required
 def crear_pedido_view(request):
     """Registra pedido, descuenta BOM y genera despacho. Accesible para Vendedor, Dueño y Admin."""
-    if request.user.role not in ['VENDEDOR', 'DUENO', 'ADMIN']:
-        messages.error(request, 'No tienes permisos para registrar nuevos pedidos.')
-        return redirect('kanban')
+    if not tiene_rol(request, ['VENDEDOR', 'DUENO', 'ADMIN'],
+                     'No tienes permisos para registrar nuevos pedidos.'):
+        return redirect('dashboard')
 
     inicializar_bodega_completa()
     productos = Producto.objects.all()
 
     if request.method == 'POST':
-        producto_id = request.POST.get('producto_id')
-        nombre_cliente = request.POST.get('nombre_cliente')
-        direccion_entrega = request.POST.get('direccion_entrega', 'Retiro en tienda')
-        detalles = request.POST.get('detalles_diseno')
-        fecha_entrega = request.POST.get('fecha_entrega')
-        
-        producto = get_object_or_404(Producto, id=producto_id)
-        
-        pedido = Pedido.objects.create(
-            cliente=request.user,
-            nombre_cliente=nombre_cliente,
-            producto=producto,
-            detalles_diseno=detalles,
-            fecha_entrega=fecha_entrega,
-            estado='RECIBIDO'
-        )
-        
-        Despacho.objects.create(
-            pedido=pedido,
-            repartidor=request.user,
-            direccion_entrega=direccion_entrega,
-            confirmacion_firma=False
-        )
-        
-        items_receta = RecetaBOM.objects.filter(producto=producto)
-        for item in items_receta:
-            insumo = item.insumo
-            insumo.stock_actual = max(0.0, float(insumo.stock_actual) - float(item.cantidad_necesaria))
-            insumo.save()
-            
+        producto = get_object_or_404(Producto, id=request.POST.get('producto_id') or 0)
+        detalles = (request.POST.get('detalles_diseno') or '').strip()
+        fecha_entrega = parse_datetime(request.POST.get('fecha_entrega') or '')
+        if fecha_entrega and timezone.is_naive(fecha_entrega):
+            fecha_entrega = timezone.make_aware(fecha_entrega)
+
+        if not detalles or fecha_entrega is None or fecha_entrega <= timezone.now():
+            messages.error(request, 'Revisa el diseño y que la fecha de entrega sea futura.')
+            return render(request, 'crear_pedido.html', {'productos': productos})
+
+        try:
+            servicios.crear_pedido_con_despacho(
+                usuario=request.user,
+                producto=producto,
+                detalles_diseno=detalles,
+                fecha_entrega=fecha_entrega,
+                nombre_cliente=(request.POST.get('nombre_cliente') or '').strip(),
+                direccion_entrega=(request.POST.get('direccion_entrega') or '').strip(),
+            )
+        except servicios.StockInsuficiente as exc:
+            messages.error(request, str(exc))
+            return render(request, 'crear_pedido.html', {'productos': productos})
+
         return redirect('kanban')
-        
+
     return render(request, 'crear_pedido.html', {'productos': productos})
 
 
+def _firma_desde_base64(valor):
+    if not valor or not valor.startswith('data:image/png;base64,'):
+        return None
+    try:
+        contenido = base64.b64decode(valor.split(',', 1)[1], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not contenido.startswith(b'\x89PNG\r\n\x1a\n'):
+        return None
+    return ContentFile(contenido, name=f'firma_{uuid.uuid4().hex}.png')
+
+
 @login_required
+@require_POST
 def completar_despacho_view(request, despacho_id):
     """Procesa la entrega con firma digital y/o foto comprobante."""
-    if request.method == 'POST':
-        despacho = get_object_or_404(Despacho, id=despacho_id)
-        despacho.confirmacion_firma = True
-        
-        if 'foto_comprobante' in request.FILES:
-            despacho.foto_comprobante = request.FILES['foto_comprobante']
-            
-        despacho.save()
-        despacho.pedido.estado = 'DESPACHADO'
-        despacho.pedido.save()
-        
+    if not tiene_rol(request, ['REPARTIDOR', 'DUENO', 'ADMIN']):
+        return redirect('dashboard')
+
+    despacho = get_object_or_404(Despacho, id=despacho_id)
+    try:
+        servicios.confirmar_entrega(
+            despacho, request.user,
+            foto=request.FILES.get('foto_comprobante'),
+            firma=_firma_desde_base64(request.POST.get('firma_base64')),
+        )
+        messages.success(request, f'Entrega del pedido #{despacho.pedido.id} confirmada.')
+    except servicios.OperacionNoPermitida as exc:
+        messages.error(request, str(exc))
     return redirect('despachos')
 
 
 @login_required
+@require_POST
 def crear_despacho_manual_view(request):
     """Asigna la ruta de despacho al pedido seleccionado."""
-    if request.method == 'POST':
-        pedido_id = request.POST.get('pedido_id')
-        direccion = request.POST.get('direccion_entrega')
-        
-        pedido = get_object_or_404(Pedido, id=pedido_id)
-        
-        despacho, created = Despacho.objects.get_or_create(
-            pedido=pedido,
-            defaults={
-                'repartidor': request.user,
-                'direccion_entrega': direccion,
-                'confirmacion_firma': False
-            }
-        )
-        if not created:
-            despacho.direccion_entrega = direccion
-            despacho.confirmacion_firma = False
-            despacho.save()
+    if not tiene_rol(request, ['DUENO', 'ADMIN']):
+        return redirect('despachos')
+
+    pedido = get_object_or_404(Pedido, id=request.POST.get('pedido_id') or 0)
+    direccion = (request.POST.get('direccion_entrega') or '').strip()
+    if len(direccion) < 5:
+        messages.error(request, 'La dirección de entrega no es válida.')
+        return redirect('despachos')
+
+    despacho, created = Despacho.objects.get_or_create(
+        pedido=pedido,
+        defaults={'direccion_entrega': direccion, 'confirmacion_firma': False}
+    )
+    if not created:
+        despacho.direccion_entrega = direccion
+        despacho.confirmacion_firma = False
+        despacho.save()
 
     return redirect('despachos')
 
 
 @login_required
+@require_POST
 def eliminar_pedido_view(request, pedido_id):
-    """Vista para eliminar un pedido del sistema desde el tablero Kanban."""
-    if request.method == 'POST':
-        pedido = get_object_or_404(Pedido, id=pedido_id)
-        pedido.delete()
+    """Elimina un pedido desde el Kanban (si estaba RECIBIDO, devuelve los insumos)."""
+    if tiene_rol(request, ['COCINERO', 'DUENO', 'ADMIN']):
+        servicios.eliminar_pedido(get_object_or_404(Pedido, id=pedido_id))
     return redirect('kanban')
 
 
 @login_required
+@require_POST
 def agregar_insumo_view(request):
     """Vista para registrar un nuevo insumo en la bodega."""
-    if request.method == 'POST':
-        nombre = request.POST.get('nombre')
-        unidad_medida = request.POST.get('unidad_medida')
-        stock_actual = request.POST.get('stock_actual', 0)
-        stock_critico = request.POST.get('stock_critico', 0)
-        
+    if not tiene_rol(request, ['COCINERO', 'DUENO', 'ADMIN']):
+        return redirect('dashboard')
+
+    nombre = (request.POST.get('nombre') or '').strip()
+    try:
+        stock_actual = Decimal(request.POST.get('stock_actual', '0'))
+        stock_critico = Decimal(request.POST.get('stock_critico', '0'))
+    except InvalidOperation:
+        stock_actual = stock_critico = Decimal('-1')
+
+    if len(nombre) < 2 or stock_actual < 0 or stock_critico < 0:
+        messages.error(request, 'Datos del insumo no válidos.')
+    elif Insumo.objects.filter(nombre__iexact=nombre).exists():
+        messages.error(request, 'Ya existe un insumo con ese nombre.')
+    else:
         Insumo.objects.create(
             nombre=nombre,
-            unidad_medida=unidad_medida,
+            unidad_medida=request.POST.get('unidad_medida') or 'Unidades',
             stock_actual=stock_actual,
             stock_critico=stock_critico
         )
@@ -411,21 +464,36 @@ def agregar_insumo_view(request):
 
 
 @login_required
+@require_POST
 def reabastecer_insumo_view(request, insumo_id):
     """Vista para sumar stock a un insumo existente."""
-    if request.method == 'POST':
-        insumo = get_object_or_404(Insumo, id=insumo_id)
-        cantidad_sumar = float(request.POST.get('cantidad', 0))
-        insumo.stock_actual = float(insumo.stock_actual) + cantidad_sumar
-        insumo.save()
+    if not tiene_rol(request, ['COCINERO', 'DUENO', 'ADMIN']):
+        return redirect('dashboard')
+
+    insumo = get_object_or_404(Insumo, id=insumo_id)
+    try:
+        cantidad_sumar = Decimal(request.POST.get('cantidad', '0'))
+    except InvalidOperation:
+        cantidad_sumar = Decimal('0')
+    if cantidad_sumar <= 0:
+        messages.error(request, 'La cantidad debe ser mayor a 0.')
+    else:
+        insumo.stock_actual += cantidad_sumar
+        insumo.save(update_fields=['stock_actual'])
     return redirect('inventario')
 
 
 @login_required
+@require_POST
 def eliminar_insumo_view(request, insumo_id):
     """Vista para eliminar un insumo de la bodega."""
-    if request.method == 'POST':
-        insumo = get_object_or_404(Insumo, id=insumo_id)
+    if not tiene_rol(request, ['COCINERO', 'DUENO', 'ADMIN']):
+        return redirect('dashboard')
+
+    insumo = get_object_or_404(Insumo, id=insumo_id)
+    if RecetaBOM.objects.filter(insumo=insumo).exists():
+        messages.error(request, f'"{insumo.nombre}" está en una receta y no puede eliminarse.')
+    else:
         insumo.delete()
     return redirect('inventario')
 

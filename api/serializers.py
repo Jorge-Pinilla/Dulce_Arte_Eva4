@@ -1,28 +1,254 @@
-from rest_framework import serializers
-from core.models import User, Insumo, Producto, Pedido, Despacho
+import base64
+import binascii
+import uuid
+from decimal import Decimal
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.files.base import ContentFile
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
+from core.models import ESTADOS_KANBAN, Despacho, Insumo, Pedido, Producto, RecetaBOM, User
+
+MAX_IMAGEN_BYTES = 5 * 1024 * 1024
+FORMATOS_IMAGEN = ('image/jpeg', 'image/png', 'image/webp')
+
+
+# ---------------------------------------------------------------------------
+# Usuarios y JWT
+# ---------------------------------------------------------------------------
+class UsuarioSerializer(serializers.ModelSerializer):
+    role_display = serializers.CharField(source='get_role_display', read_only=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'role', 'role_display']
+        read_only_fields = fields
+
+
+class RegistroSerializer(serializers.ModelSerializer):
+    """Registro público. La contraseña se valida y se guarda con hash (set_password)."""
+    password = serializers.CharField(write_only=True, min_length=8, style={'input_type': 'password'})
+    role = serializers.ChoiceField(choices=User.ROLES_AUTOREGISTRO, default='VENDEDOR')
+    email = serializers.EmailField(required=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email', 'password', 'role']
+
+    def validate(self, attrs):
+        usuario_temporal = User(username=attrs.get('username'), email=attrs.get('email'))
+        validate_password(attrs['password'], user=usuario_temporal)
+        return attrs
+
+    def create(self, validated_data):
+        # create_user llama internamente a set_password -> se guarda el hash, nunca el texto.
+        return User.objects.create_user(**validated_data)
+
+
+class TokenConRolSerializer(TokenObtainPairSerializer):
+    """Agrega el usuario y su rol dentro del JWT y en la respuesta del login."""
+
+    @classmethod
+    def get_token(cls, user):
+        token = super().get_token(user)
+        token['username'] = user.username
+        token['role'] = 'ADMIN' if user.is_superuser else user.role
+        return token
+
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data['usuario'] = UsuarioSerializer(self.user).data
+        if self.user.is_superuser:
+            data['usuario']['role'] = 'ADMIN'
+        return data
+
+
+# ---------------------------------------------------------------------------
+# Inventario, productos y recetas
+# ---------------------------------------------------------------------------
 class InsumoSerializer(serializers.ModelSerializer):
+    es_critico = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Insumo
-        fields = '__all__'
+        fields = ['id', 'nombre', 'unidad_medida', 'stock_actual', 'stock_critico', 'es_critico']
+
+    def validate_nombre(self, valor):
+        valor = valor.strip()
+        if len(valor) < 2:
+            raise serializers.ValidationError('El nombre debe tener al menos 2 caracteres.')
+        return valor
+
+    def validate_unidad_medida(self, valor):
+        permitidas = ('Kg', 'Litros', 'Unidades', 'Gramos')
+        if valor not in permitidas:
+            raise serializers.ValidationError(f'Unidad no válida. Usa una de: {", ".join(permitidas)}.')
+        return valor
+
+
+class ReabastecerSerializer(serializers.Serializer):
+    cantidad = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'))
+
+
+class RecetaBOMSerializer(serializers.ModelSerializer):
+    insumo_nombre = serializers.CharField(source='insumo.nombre', read_only=True)
+    unidad_medida = serializers.CharField(source='insumo.unidad_medida', read_only=True)
+
+    class Meta:
+        model = RecetaBOM
+        fields = ['id', 'producto', 'insumo', 'insumo_nombre', 'unidad_medida', 'cantidad_necesaria']
+
 
 class ProductoSerializer(serializers.ModelSerializer):
+    ingredientes = RecetaBOMSerializer(many=True, read_only=True)
+
     class Meta:
         model = Producto
-        fields = '__all__'
+        fields = ['id', 'nombre', 'descripcion', 'precio_base', 'ingredientes']
 
+    def validate_nombre(self, valor):
+        valor = valor.strip()
+        if len(valor) < 3:
+            raise serializers.ValidationError('El nombre debe tener al menos 3 caracteres.')
+        return valor
+
+
+# ---------------------------------------------------------------------------
+# Pedidos (Kanban)
+# ---------------------------------------------------------------------------
 class PedidoSerializer(serializers.ModelSerializer):
     # Campos de solo lectura para mostrar nombres en vez de solo IDs
     cliente_nombre = serializers.CharField(source='cliente.username', read_only=True)
     producto_nombre = serializers.CharField(source='producto.nombre', read_only=True)
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)
+    despacho_id = serializers.IntegerField(source='despacho.id', read_only=True, default=None)
+    # Solo se usa al crear: genera la ruta de despacho
+    direccion_entrega = serializers.CharField(write_only=True, required=False, max_length=255)
 
     class Meta:
         model = Pedido
-        fields = ['id', 'cliente', 'cliente_nombre', 'producto', 'producto_nombre', 'detalles_diseno', 'fecha_entrega', 'estado', 'creado_en']
+        fields = [
+            'id', 'cliente', 'cliente_nombre', 'nombre_cliente', 'producto', 'producto_nombre',
+            'detalles_diseno', 'fecha_entrega', 'estado', 'estado_display', 'creado_en',
+            'despacho_id', 'direccion_entrega',
+        ]
         # El cliente se asigna por token, y el estado inicial siempre es RECIBIDO
         read_only_fields = ['cliente', 'estado', 'creado_en']
 
+    def validate_nombre_cliente(self, valor):
+        if valor is not None:
+            valor = valor.strip()
+            if valor and len(valor) < 3:
+                raise serializers.ValidationError('El nombre del cliente debe tener al menos 3 caracteres.')
+        return valor
+
+    def validate_detalles_diseno(self, valor):
+        valor = valor.strip()
+        if len(valor) < 5:
+            raise serializers.ValidationError('Describe el diseño con al menos 5 caracteres.')
+        if len(valor) > 1000:
+            raise serializers.ValidationError('Máximo 1000 caracteres.')
+        return valor
+
+    def validate_fecha_entrega(self, valor):
+        cambio = self.instance is None or valor != self.instance.fecha_entrega
+        if cambio and valor <= timezone.now():
+            raise serializers.ValidationError('La fecha de entrega debe ser futura.')
+        return valor
+
+    def validate_producto(self, valor):
+        # El stock ya se descontó con la receta del producto original.
+        if self.instance is not None and valor != self.instance.producto:
+            raise serializers.ValidationError(
+                'No se puede cambiar el producto de un pedido existente. Elimínalo y crea uno nuevo.')
+        return valor
+
+    def validate(self, attrs):
+        if self.instance is None and not attrs.get('direccion_entrega', '').strip():
+            raise serializers.ValidationError({'direccion_entrega': 'La dirección de entrega es obligatoria.'})
+        return attrs
+
+
+class KanbanSerializer(serializers.Serializer):
+    estado = serializers.ChoiceField(choices=ESTADOS_KANBAN)
+
+
+# ---------------------------------------------------------------------------
+# Despachos
+# ---------------------------------------------------------------------------
+class PedidoResumenSerializer(serializers.ModelSerializer):
+    producto_nombre = serializers.CharField(source='producto.nombre', read_only=True)
+    estado_display = serializers.CharField(source='get_estado_display', read_only=True)
+
+    class Meta:
+        model = Pedido
+        fields = ['id', 'nombre_cliente', 'producto_nombre', 'detalles_diseno',
+                  'fecha_entrega', 'estado', 'estado_display']
+
+
 class DespachoSerializer(serializers.ModelSerializer):
+    pedido_info = PedidoResumenSerializer(source='pedido', read_only=True)
+    repartidor_nombre = serializers.CharField(source='repartidor.username', read_only=True, default=None)
+
     class Meta:
         model = Despacho
-        fields = '__all__'
+        fields = [
+            'id', 'pedido', 'pedido_info', 'repartidor', 'repartidor_nombre', 'direccion_entrega',
+            'confirmacion_firma', 'foto_comprobante', 'firma_cliente', 'entregado_en',
+        ]
+        # La foto y la firma solo se cargan en /confirmar_entrega/
+        read_only_fields = ['confirmacion_firma', 'foto_comprobante', 'firma_cliente', 'entregado_en']
+
+    def validate_repartidor(self, valor):
+        if valor is not None and valor.role != 'REPARTIDOR':
+            raise serializers.ValidationError('El usuario asignado debe tener rol REPARTIDOR.')
+        return valor
+
+    def validate_direccion_entrega(self, valor):
+        valor = valor.strip()
+        if len(valor) < 5:
+            raise serializers.ValidationError('La dirección debe tener al menos 5 caracteres.')
+        return valor
+
+    def validate_pedido(self, valor):
+        if self.instance is not None and valor != self.instance.pedido:
+            raise serializers.ValidationError('No se puede cambiar el pedido de un despacho.')
+        return valor
+
+
+class ConfirmarEntregaSerializer(serializers.Serializer):
+    """Acepta foto (multipart) y/o firma dibujada en canvas (data URL base64 PNG)."""
+    foto_comprobante = serializers.ImageField(required=False)
+    firma_base64 = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_foto_comprobante(self, archivo):
+        if archivo.size > MAX_IMAGEN_BYTES:
+            raise serializers.ValidationError('La imagen no puede superar 5 MB.')
+        tipo = getattr(archivo, 'content_type', None)
+        if tipo and tipo not in FORMATOS_IMAGEN:
+            raise serializers.ValidationError('Formato no permitido. Usa JPG, PNG o WEBP.')
+        return archivo
+
+    def validate_firma_base64(self, valor):
+        if not valor:
+            return None
+        prefijo = 'data:image/png;base64,'
+        if valor.startswith(prefijo):
+            valor = valor[len(prefijo):]
+        try:
+            contenido = base64.b64decode(valor, validate=True)
+        except (binascii.Error, ValueError):
+            raise serializers.ValidationError('La firma no es un base64 válido.')
+        if not contenido.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise serializers.ValidationError('La firma debe ser una imagen PNG.')
+        if len(contenido) > MAX_IMAGEN_BYTES:
+            raise serializers.ValidationError('La firma es demasiado grande.')
+        return ContentFile(contenido, name=f'firma_{uuid.uuid4().hex}.png')
+
+    def validate(self, attrs):
+        if not attrs.get('foto_comprobante') and not attrs.get('firma_base64'):
+            raise serializers.ValidationError(
+                'Es obligatorio adjuntar la foto_comprobante o la firma del cliente para cerrar el despacho.')
+        return attrs

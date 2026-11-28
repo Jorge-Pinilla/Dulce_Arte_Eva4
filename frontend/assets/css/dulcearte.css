@@ -1,0 +1,468 @@
+/* ====== Estilos globales (copiados de templates/base.html de la Eva 3) ====== */
+
+        :root {
+            --brand-plum: #3c133a;
+            --brand-plum-dark: #250924;
+            --brand-plum-light: #521d50;
+            --brand-bg: #f5eff5;
+            --brand-accent: #e0a3d7;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--brand-bg) !important;
+            color: #2b2b2b;
+        }
+
+        /* Envoltorio Flotante de la Navegación */
+        .navbar-floating-container {
+            padding: 0.75rem 1.5rem;
+        }
+
+        .navbar-modern {
+            background: rgba(255, 255, 255, 0.88) !important;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(60, 19, 58, 0.08);
+            border-radius: 1.25rem;
+            box-shadow: 0 10px 30px rgba(60, 19, 58, 0.08);
+            padding: 0.65rem 1.25rem;
+            transition: all 0.3s ease;
+        }
+
+        /* Logotipo Cursivo y Marca */
+        .logo-cursivo {
+            font-family: 'Great Vibes', cursive;
+            font-size: 2.3rem;
+            color: var(--brand-plum) !important;
+            line-height: 1;
+            text-decoration: none;
+            transition: transform 0.2s ease;
+        }
+
+        .logo-cursivo:hover {
+            transform: scale(1.03);
+        }
+
+        .brand-subtitle {
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: #8a7388;
+        }
+
+        /* Cápsula de Navegación Morada */
+        .nav-pill-wrapper {
+            background: linear-gradient(135deg, var(--brand-plum) 0%, var(--brand-plum-dark) 100%);
+            border-radius: 50rem;
+            padding: 0.4rem 0.6rem;
+            box-shadow: 0 4px 15px rgba(60, 19, 58, 0.2);
+        }
+
+        .nav-pill-wrapper .nav-link {
+            color: rgba(255, 255, 255, 0.88) !important;
+            font-size: 0.88rem;
+            font-weight: 600;
+            padding: 0.5rem 1rem !important;
+            border-radius: 50rem;
+            transition: all 0.25s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .nav-pill-wrapper .nav-link:hover {
+            color: #ffffff !important;
+            background: rgba(255, 255, 255, 0.15);
+            transform: translateY(-1px);
+        }
+
+        .nav-pill-wrapper .nav-link.active {
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff !important;
+        }
+
+        /* Badge y Chip de Perfil de Usuario */
+        .user-chip {
+            background: #ffffff;
+            border: 1px solid rgba(60, 19, 58, 0.12);
+            border-radius: 50rem;
+            padding: 0.35rem 0.85rem;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .role-badge {
+            background-color: var(--brand-bg);
+            color: var(--brand-plum);
+            font-weight: 700;
+            font-size: 0.72rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 50rem;
+            letter-spacing: 0.3px;
+        }
+
+        /* Botones Globales Estilizados */
+        .btn-brand-primary {
+            background-color: var(--brand-plum);
+            border-color: var(--brand-plum);
+            color: #ffffff;
+            border-radius: 50rem;
+            padding: 0.5rem 1.4rem;
+            font-weight: 700;
+            font-size: 0.88rem;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 12px rgba(60, 19, 58, 0.18);
+        }
+
+        .btn-brand-primary:hover {
+            background-color: var(--brand-plum-dark);
+            border-color: var(--brand-plum-dark);
+            color: #ffffff;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(60, 19, 58, 0.25);
+        }
+
+        .btn-swagger {
+            background: #ffffff;
+            color: var(--brand-plum) !important;
+            font-weight: 700;
+            font-size: 0.78rem;
+            border-radius: 50rem;
+            padding: 0.25rem 0.85rem;
+            border: 1px solid rgba(60, 19, 58, 0.15);
+            transition: all 0.2s ease;
+            text-decoration: none;
+        }
+
+        .btn-swagger:hover {
+            background: var(--brand-bg);
+            transform: scale(1.03);
+        }
+
+        .btn-admin-panel {
+            background: var(--brand-plum);
+            color: #ffffff !important;
+            font-weight: 700;
+            font-size: 0.72rem;
+            border-radius: 50rem;
+            padding: 0.2rem 0.85rem;
+            transition: all 0.2s ease;
+            text-decoration: none;
+            box-shadow: 0 2px 6px rgba(60, 19, 58, 0.2);
+        }
+
+        .btn-admin-panel:hover {
+            background: var(--brand-plum-dark);
+            color: #ffd1e1 !important;
+            transform: scale(1.03);
+        }
+
+        .btn-logout {
+            border: 1px solid rgba(220, 53, 69, 0.3);
+            color: #dc3545;
+            border-radius: 50rem;
+            padding: 0.35rem 0.9rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            background: transparent;
+        }
+
+        .btn-logout:hover {
+            background-color: #dc3545;
+            color: #ffffff;
+        }
+    
+/* ====== Dashboard / Hero (templates/dashboard.html) ====== */
+
+    /* Hero Banner con imagen estática integrada */
+    .hero-banner {
+        background-color: #3c133a;
+        border-radius: 1.5rem;
+        color: #ffffff;
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 15px 35px rgba(60, 19, 58, 0.15);
+    }
+
+    .hero-content {
+        padding: 3.5rem 3rem;
+        position: relative;
+        z-index: 2;
+    }
+
+    /* Contenedor de la imagen a la derecha */
+    .hero-image-container {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 45%;
+        height: 100%;
+        z-index: 1;
+    }
+
+    .hero-image-container img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
+    }
+
+    /* Transición de degradado morado suave que funde la imagen con el fondo */
+    .hero-image-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(90deg, #3c133a 0%, rgba(60, 19, 58, 0.6) 45%, transparent 100%);
+    }
+
+    .hero-title-cursivo {
+        font-family: 'Great Vibes', cursive;
+        font-size: 3.8rem;
+        line-height: 1.1;
+        color: #ffffff;
+    }
+
+    /* Insignias e Íconos Vectoriales Estilizados para los Módulos */
+    .icon-badge {
+        width: 52px;
+        height: 52px;
+        border-radius: 1rem;
+        background: rgba(60, 19, 58, 0.08);
+        color: #3c133a;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.4rem;
+        transition: all 0.3s ease;
+    }
+
+    .module-card {
+        border: 1px solid rgba(60, 19, 58, 0.08) !important;
+        border-radius: 1.25rem !important;
+        transition: all 0.3s ease;
+        background: #ffffff !important;
+    }
+
+    .module-card:hover {
+        transform: translateY(-6px);
+        box-shadow: 0 15px 30px rgba(60, 19, 58, 0.12) !important;
+    }
+
+    .module-card:hover .icon-badge {
+        background: #3c133a;
+        color: #ffffff;
+    }
+
+    .btn-hero-primary {
+        background-color: #ffffff;
+        color: #3c133a;
+        font-weight: 700;
+        border-radius: 50rem;
+        padding: 0.75rem 1.8rem;
+        border: none;
+        transition: all 0.2s ease;
+    }
+
+    .btn-hero-primary:hover {
+        background-color: #f4eef4;
+        color: #270b25;
+        transform: translateY(-2px);
+    }
+
+    .btn-hero-outline {
+        border: 2px solid rgba(255, 255, 255, 0.5);
+        color: #ffffff;
+        font-weight: 600;
+        border-radius: 50rem;
+        padding: 0.75rem 1.8rem;
+        transition: all 0.2s ease;
+    }
+
+    .btn-hero-outline:hover {
+        border-color: #ffffff;
+        background-color: rgba(255, 255, 255, 0.15);
+        color: #ffffff;
+        transform: translateY(-2px);
+    }
+
+    @media (max-width: 991px) {
+        .hero-image-container {
+            display: none;
+        }
+    }
+
+/* ====== Kanban pizarra (templates/kanban.html) ====== */
+
+    /* Marco Estilo Pizarra Blanca (Whiteboard) */
+    .whiteboard-container {
+        background: #ffffff;
+        border: 12px solid #3c133a;
+        border-radius: 1.5rem;
+        box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.05), 0 15px 35px rgba(60, 19, 58, 0.15);
+        padding: 2rem 1.25rem 2.5rem 1.25rem;
+        position: relative;
+    }
+
+    /* Encabezados Sólidos por Columna estilo Pizarra */
+    .column-header {
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        font-size: 1.05rem;
+        padding: 0.85rem 1rem;
+        border-radius: 0.75rem 0.75rem 0 0;
+        text-align: center;
+    }
+
+    .header-recibido { background-color: #e67e22; color: #ffffff; }
+    .header-preparacion { background-color: #f1c40f; color: #3c133a; }
+    .header-horneado { background-color: #2980b9; color: #ffffff; }
+    .header-calidad { background-color: #27ae60; color: #ffffff; }
+
+    /* Cuerpo de la Columna */
+    .column-body {
+        background-color: rgba(245, 245, 245, 0.6);
+        border: 2px dashed #e0e0e0;
+        border-top: none;
+        border-radius: 0 0 0.85rem 0.85rem;
+    }
+
+    /* Tarjetas Post-it */
+    .whiteboard-postit {
+        position: relative;
+        border-radius: 0.25rem 0.25rem 0.85rem 0.25rem;
+        padding: 1.25rem 1rem 1rem 1rem;
+        box-shadow: 3px 6px 14px rgba(0, 0, 0, 0.12);
+        transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+        border: none !important;
+    }
+
+    .whiteboard-postit:hover {
+        transform: translateY(-5px) scale(1.02);
+        box-shadow: 6px 12px 22px rgba(0, 0, 0, 0.18);
+        z-index: 10;
+    }
+
+    /* Colores de Notas Post-it según la Estación */
+    .postit-recibido { background-color: #fff9c4 !important; }   
+    .postit-preparacion { background-color: #ffe0b2 !important; }
+    .postit-horneado { background-color: #e1f5fe !important; }   
+    .postit-calidad { background-color: #e8f5e9 !important; }    
+
+    /* Imán Redondo en la Parte Superior de la Nota */
+    .postit-magnet {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        position: absolute;
+        top: -10px;
+        left: 50%;
+        transform: translateX(-50%);
+        box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35), inset -2px -2px 4px rgba(0, 0, 0, 0.25);
+        z-index: 4;
+    }
+
+    .magnet-recibido { background: #d35400; }
+    .magnet-preparacion { background: #f39c12; }
+    .magnet-horneado { background: #1f618d; }
+    .magnet-calidad { background: #1e8449; }
+
+    /* Tipografía tipo Nota Manuscrita */
+    .font-handwritten {
+        font-family: 'Caveat', cursive;
+        font-size: 1.35rem;
+        line-height: 1.1;
+        color: #2c3e50;
+    }
+
+    /* Repisa Inferior de Marcadores de Pizarra */
+    .whiteboard-tray {
+        position: absolute;
+        bottom: -20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #270b25;
+        height: 10px;
+        width: 260px;
+        border-radius: 4px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .marker-pen {
+        height: 5px;
+        width: 50px;
+        border-radius: 2px;
+    }
+
+/* ====== Despachos (templates/despachos.html) ====== */
+
+    /* Estilos Modernos para Tarjetas de Despacho */
+    .despacho-card {
+        background: #ffffff;
+        border: 1px solid rgba(60, 19, 58, 0.08);
+        border-radius: 1.25rem;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+        transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        overflow: hidden;
+    }
+
+    .despacho-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 10px 25px rgba(60, 19, 58, 0.08);
+    }
+
+    .despacho-header {
+        background: rgba(244, 238, 244, 0.5);
+        border-bottom: 1px solid rgba(60, 19, 58, 0.05);
+        padding: 1rem 1.25rem;
+    }
+
+    .info-label {
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        color: #8a7388;
+        text-transform: uppercase;
+        margin-bottom: 0.2rem;
+    }
+
+    .address-box {
+        background: #fdfcfd;
+        border-left: 3px solid var(--brand-plum);
+        border-radius: 0 0.5rem 0.5rem 0;
+        padding: 0.75rem 1rem;
+    }
+
+    /* Canvas para Firma Digital */
+    #firmaCanvas {
+        border: 2px dashed #ced4da;
+        border-radius: 0.75rem;
+        cursor: crosshair;
+        background-color: #fdfcfd;
+        width: 100%;
+        touch-action: none; /* Previene el scroll al firmar en móviles */
+    }
+
+/* ====== Agregados para el frontend separado (Eva 4) ====== */
+.btn-primary { background-color: var(--brand-plum); border-color: var(--brand-plum); }
+.btn-primary:hover, .btn-primary:focus { background-color: var(--brand-plum-dark); border-color: var(--brand-plum-dark); }
+.btn-outline-primary { color: var(--brand-plum); border-color: var(--brand-plum); }
+.btn-outline-primary:hover { background-color: var(--brand-plum); border-color: var(--brand-plum); }
+.nav-pills .nav-link.active { background-color: var(--brand-plum); }
+.nav-pills .nav-link { color: var(--brand-plum); }
+.rounded-input { border-radius: 0.75rem; }
+.cursor-pointer { cursor: pointer; }
+#zonaAvisos { position: fixed; top: 6.5rem; right: 1.5rem; z-index: 2000; max-width: 420px; }
+.evidencia-img { width: 100%; height: 140px; object-fit: cover; border-radius: 0.75rem; background: #f5eff5; }
+.api-badge { font-size: 0.7rem; background: #fff; border: 1px dashed rgba(60,19,58,.3); color: var(--brand-plum); border-radius: 50rem; padding: .2rem .7rem; }
+.cargando { opacity: .55; pointer-events: none; }

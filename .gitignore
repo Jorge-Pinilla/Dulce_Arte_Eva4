@@ -1,0 +1,17 @@
+# Secretos: NUNCA subir al repositorio
+.env
+*.pem
+
+# Entornos y basura de Python
+venv/
+__pycache__/
+*.pyc
+
+# Datos locales
+db_pruebas.sqlite3
+media/
+logs/
+
+# Reportes de herramientas de seguridad
+.scannerwork/
+reportes/

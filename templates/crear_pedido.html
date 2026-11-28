@@ -6,6 +6,9 @@
             <h3 class="fw-bold mb-2" style="color: #3c133a !important;">🍰 Registrar Pedido Personalizado</h3>
             <p class="text-muted small mb-4">Selecciona uno de nuestros pasteles artesanales, ingresa las especificaciones y el sistema gestionará la orden, el inventario (BOM) y la ruta de despacho.</p>
             
+            {% if messages %}{% for message in messages %}
+            <div class="alert alert-danger rounded-3 small p-2 mb-3">{{ message }}</div>
+            {% endfor %}{% endif %}
             <form method="POST">
                 {% csrf_token %}
                 

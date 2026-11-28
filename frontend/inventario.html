@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dulce Arte - Inventario</title>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/css/dulcearte.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+    <main class="container-fluid px-4 flex-grow-1 my-3">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="fw-bold text-dark mb-1">📦 Inventario de Insumos (BOM)</h2>
+                <p class="text-muted mb-0">El stock se descuenta automáticamente al registrar un nuevo pedido y puede reabastecerse manualmente.</p>
+            </div>
+            <button type="button" class="btn btn-primary shadow-sm rounded-pill" data-bs-toggle="modal" data-bs-target="#insumoModal" id="btnNuevoInsumo">
+                ✨ Agregar Insumo
+            </button>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-dark text-white" style="background-color: #270b25 !important;">
+                        <tr>
+                            <th class="py-3 px-4">Insumo</th>
+                            <th class="py-3">Stock Actual</th>
+                            <th class="py-3">Nivel Crítico</th>
+                            <th class="py-3">Estado</th>
+                            <th class="py-3 text-end px-4">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaInsumos">
+                        <tr><td colspan="5" class="text-center py-4 text-muted">Cargando inventario desde la API...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Modal 1: Agregar / Editar Insumo (POST / PUT) -->
+        <div class="modal fade" id="insumoModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark" id="insumoModalTitulo">✨ Registrar Nuevo Insumo</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form id="formInsumo">
+                        <div class="modal-body px-4 py-3">
+                            <input type="hidden" id="insumoId">
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold" for="insumoNombre">Nombre del Insumo</label>
+                                <input type="text" id="insumoNombre" class="form-control rounded-input" placeholder="Ej: Esencia de Almendras" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold" for="insumoUnidad">Unidad de Medida</label>
+                                <select id="insumoUnidad" class="form-select rounded-input" required>
+                                    <option value="Kg">Kg</option>
+                                    <option value="Litros">Litros</option>
+                                    <option value="Unidades">Unidades</option>
+                                    <option value="Gramos">Gramos</option>
+                                </select>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="insumoStock">Stock</label>
+                                    <input type="number" step="0.01" min="0" id="insumoStock" class="form-control rounded-input" value="10.00" required>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="insumoCritico">Nivel Crítico</label>
+                                    <input type="number" step="0.01" min="0" id="insumoCritico" class="form-control rounded-input" value="2.00" required>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-outline-secondary px-4 rounded-pill fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary px-4 rounded-pill fw-semibold shadow-sm">Guardar Insumo</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal 2: Reabastecer Insumo -->
+        <div class="modal fade" id="reabastecerModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark" id="reabastecerTitle">Reabastecer Insumo</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form id="formReabastecer">
+                        <div class="modal-body px-4 py-3">
+                            <p class="text-muted small mb-3">Ingresa la cantidad que deseas sumar al stock actual.</p>
+                            <label class="form-label fw-semibold" for="reabastecerCantidad">Cantidad a Sumar (<span id="reabastecerUnidad"></span>)</label>
+                            <input type="number" step="0.01" min="0.01" id="reabastecerCantidad" class="form-control form-control-lg fs-6 rounded-input" placeholder="Ej: 5.0" required>
+                        </div>
+                        <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-outline-secondary px-4 rounded-pill fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary px-4 rounded-pill fw-semibold shadow-sm">Confirmar Reabastecimiento</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal 3: Confirmar Eliminación -->
+        <div class="modal fade" id="eliminarInsumoModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark">Confirmar eliminación</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body px-4 py-3 text-secondary fs-6" id="eliminarInsumoTexto">
+                        ¿Seguro que quieres eliminar este insumo del inventario?
+                    </div>
+                    <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-outline-secondary px-4 rounded-pill fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="button" class="btn btn-danger px-4 rounded-pill fw-semibold" id="btnEliminarInsumo">Aceptar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script src="assets/js/pages/inventario.js"></script>
+</body>
+</html>

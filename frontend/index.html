@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dulce Arte - Iniciar Sesión</title>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/css/dulcearte.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+    <main class="container-fluid px-4 flex-grow-1 my-3">
+        <div class="row justify-content-center my-5">
+            <div class="col-md-5">
+                <!-- Login (mismo diseño que templates/login.html) -->
+                <div class="card border-0 shadow-lg rounded-4 p-4" id="cardLogin" style="background-color: #ffffff;">
+                    <div class="text-center mb-4">
+                        <span class="display-5 fw-bold" style="color: #3c133a; font-family: 'Great Vibes', cursive;">Dulce Arte</span>
+                        <h4 class="fw-bold text-dark mt-2">Iniciar Sesión</h4>
+                        <p class="text-muted small">Ingresa tus credenciales para acceder al sistema de gestión</p>
+                    </div>
+                    <div class="alert alert-danger rounded-3 small p-2 text-center mb-3 d-none" id="errorLogin"></div>
+                    <form id="formLogin" autocomplete="on">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold text-dark" for="loginUsuario">Nombre de Usuario</label>
+                            <input type="text" id="loginUsuario" class="form-control rounded-input" placeholder="Ej: vendedor_juan" required autocomplete="username">
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold text-dark" for="loginPassword">Contraseña</label>
+                            <input type="password" id="loginPassword" class="form-control rounded-input" placeholder="••••••••" required autocomplete="current-password">
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 py-2 rounded-pill fw-semibold shadow-sm mb-3">
+                            Entrar al Sistema
+                        </button>
+                    </form>
+                    <div class="text-center border-top pt-3">
+                        <span class="text-muted small">¿No tienes una cuenta aún?</span>
+                        <a href="#" id="irRegistro" class="fw-bold text-decoration-none ms-1" style="color: #3c133a;">Regístrate aquí</a>
+                    </div>
+                    <p class="text-center text-muted mt-3 mb-0" style="font-size: .72rem;">
+                        <i class="bi bi-shield-lock"></i> Autenticación JWT · contraseñas con hash PBKDF2/Argon2
+                    </p>
+                </div>
+
+                <!-- Registro (mismo diseño que templates/registro.html) -->
+                <div class="card border-0 shadow-lg rounded-4 p-4 d-none" id="cardRegistro" style="background-color: #ffffff;">
+                    <div class="text-center mb-4">
+                        <span class="display-5 fw-bold" style="color: #3c133a; font-family: 'Great Vibes', cursive;">Dulce Arte</span>
+                        <h4 class="fw-bold text-dark mt-2">Registro de Usuario</h4>
+                        <p class="text-muted small">Crea tu cuenta seleccionando tu perfil de trabajo. Los perfiles Dueño y Administrador los asigna un administrador.</p>
+                    </div>
+                    <div class="alert alert-danger rounded-3 small p-2 text-center mb-3 d-none" id="errorRegistro"></div>
+                    <form id="formRegistro">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold text-dark" for="regUsuario">Nombre de Usuario</label>
+                            <input type="text" id="regUsuario" class="form-control rounded-input" placeholder="Ej: vendedor1" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold text-dark" for="regEmail">Correo Electrónico</label>
+                            <input type="email" id="regEmail" class="form-control rounded-input" placeholder="usuario@dulcearte.cl" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold text-dark" for="regRol">Seleccionar Rol / Cargo</label>
+                            <select id="regRol" class="form-select rounded-input" required>
+                                <option value="VENDEDOR">Vendedor (Pedidos y Kanban)</option>
+                                <option value="COCINERO">Cocinero / Taller (Kanban e Inventario)</option>
+                                <option value="REPARTIDOR">Repartidor / Despachos (Rutas)</option>
+                            </select>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label fw-semibold text-dark" for="regPassword">Contraseña</label>
+                            <input type="password" id="regPassword" class="form-control rounded-input" placeholder="Mínimo 8 caracteres" minlength="8" required autocomplete="new-password">
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 py-2 rounded-pill fw-semibold shadow-sm mb-3">
+                            Registrar Cuenta
+                        </button>
+                    </form>
+                    <div class="text-center border-top pt-3">
+                        <span class="text-muted small">¿Ya posees una cuenta registrada?</span>
+                        <a href="#" id="irLogin" class="fw-bold text-decoration-none ms-1" style="color: #3c133a;">Inicia sesión</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/pages/index.js"></script>
+</body>
+</html>

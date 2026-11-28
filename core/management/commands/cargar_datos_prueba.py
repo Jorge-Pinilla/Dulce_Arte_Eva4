@@ -2,7 +2,17 @@
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 import datetime
-from core.models import User, Insumo, Producto, RecetaBOM, Pedido
+import os
+from core.models import User, Insumo, Producto, RecetaBOM, Pedido, Despacho
+
+# Contraseña de los usuarios demo: se toma de la variable DEMO_PASSWORD (no queda en el código).
+DEMO_PASSWORD = os.environ.get('DEMO_PASSWORD', 'DulceArte#2026')
+USUARIOS_DEMO = [
+    ('vendedor_demo', 'VENDEDOR'),
+    ('cocinero_demo', 'COCINERO'),
+    ('repartidor_demo', 'REPARTIDOR'),
+    ('dueno_demo', 'DUENO'),
+]
 
 class Command(BaseCommand):
     help = 'Carga datos de prueba iniciales para el proyecto Dulce Arte'
@@ -13,11 +23,18 @@ class Command(BaseCommand):
         # 1. Crear usuarios de prueba si no existen
         cliente, _ = User.objects.get_or_create(
             username='cliente_test', 
-            defaults={'email': 'cliente@dulcearte.cl', 'role': 'CLIENTE', 'first_name': 'Ana', 'last_name': 'Pérez'}
+            defaults={'email': 'cliente@dulcearte.cl', 'role': 'VENDEDOR', 'first_name': 'Ana', 'last_name': 'Pérez'}
         )
-        if not cliente.check_password('password123'):
-            cliente.set_password('password123')
+        if not cliente.check_password(DEMO_PASSWORD):
+            cliente.set_password(DEMO_PASSWORD)   # se guarda con hash, nunca en texto plano
             cliente.save()
+
+        for username, rol in USUARIOS_DEMO:
+            usuario, _ = User.objects.get_or_create(
+                username=username, defaults={'email': f'{username}@dulcearte.cl', 'role': rol})
+            if not usuario.check_password(DEMO_PASSWORD):
+                usuario.set_password(DEMO_PASSWORD)
+                usuario.save()
 
         # 2. Crear Insumos para la bodega (BOM)
         harina, _ = Insumo.objects.get_or_create(nombre='Harina de Trigo', defaults={'unidad_medida': 'Kg', 'stock_actual': 50.0, 'stock_critico': 10.0})
@@ -74,4 +91,10 @@ class Command(BaseCommand):
             }
         )
 
+        # 6. Rutas de despacho para los pedidos de prueba
+        for pedido in Pedido.objects.filter(id__in=[101, 102, 103]):
+            Despacho.objects.get_or_create(pedido=pedido, defaults={'direccion_entrega': 'Av. Alemania 0123, Temuco'})
+
         self.stdout.write(self.style.SUCCESS("¡Datos de prueba cargados exitosamente!"))
+        self.stdout.write(f"Usuarios demo: cliente_test, {', '.join(u for u, _ in USUARIOS_DEMO)} "
+                          "(contraseña = variable DEMO_PASSWORD)")

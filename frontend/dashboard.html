@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dulce Arte - Inicio</title>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/css/dulcearte.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+    <main class="container-fluid px-4 flex-grow-1 my-3">
+        <!-- Banner Principal (Hero) -->
+        <div class="hero-banner mb-5">
+            <div class="hero-image-container">
+                <!-- La imagen se pide a la API (/api/recursos/) que entrega una URL prefirmada de S3 -->
+                <img id="imgBanner" src="assets/img/nuevo_banner.png" alt="Pastel Artesanal Dulce Arte">
+                <div class="hero-image-overlay"></div>
+            </div>
+            <div class="hero-content">
+                <div class="row align-items-center">
+                    <div class="col-lg-7">
+                        <span class="badge rounded-pill text-uppercase px-3 py-2 mb-3" style="background-color: rgba(216, 27, 96, 0.35); color: #ffd1e1; letter-spacing: 1.5px; font-size: 0.75rem;">
+                            Gestión Artesanal End-to-End
+                        </span>
+                        <h1 class="hero-title-cursivo mb-2">Dulce Arte</h1>
+                        <p class="lead text-light mb-4 opacity-90" style="max-width: 600px; font-size: 1.05rem; line-height: 1.6;">
+                            Sistema integral de trazabilidad: cotización de pedidos personalizados, control automatizado de inventario (BOM), tablero Kanban de cocina y rutas de despacho.
+                        </p>
+                        <div class="d-flex flex-wrap gap-3" id="accionesHero"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Indicadores en vivo desde la API -->
+        <div class="row g-4 mb-5" id="indicadores"></div>
+
+        <!-- Sección de Módulos del Sistema -->
+        <div class="mb-4">
+            <div class="d-flex align-items-center justify-content-between mb-4">
+                <div>
+                    <h4 class="fw-bold mb-1" style="color: #3c133a;">Módulos del Sistema</h4>
+                    <p class="text-muted small mb-0">Accesos directos a las operaciones del taller artesanal</p>
+                </div>
+            </div>
+            <div class="row g-4" id="modulos"></div>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script src="assets/js/pages/dashboard.js"></script>
+</body>
+</html>

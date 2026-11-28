@@ -1,107 +1,277 @@
-from rest_framework import viewsets, status
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.decorators import action
+import logging
+
 from django.db import transaction
-from django.shortcuts import get_object_or_404
+from django.db.models import Q
+from django.templatetags.static import static
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView
 
-from core.models import Insumo, Producto, Pedido, RecetaBOM, Despacho
-from .serializers import InsumoSerializer, ProductoSerializer, PedidoSerializer, DespachoSerializer
-from rest_framework.parsers import MultiPartParser, FormParser
+from core.models import Despacho, Insumo, Pedido, Producto, RecetaBOM, User
+from core import servicios
 
+from .permissions import GESTION, TODOS, PermisoPorRol, rol_de
+from .serializers import (
+    ConfirmarEntregaSerializer, DespachoSerializer, InsumoSerializer, KanbanSerializer,
+    PedidoSerializer, ProductoSerializer, ReabastecerSerializer, RecetaBOMSerializer,
+    RegistroSerializer, TokenConRolSerializer, UsuarioSerializer,
+)
+
+logger = logging.getLogger('dulcearte')
+
+
+# ---------------------------------------------------------------------------
+# Autenticación (JWT)
+# ---------------------------------------------------------------------------
+class LoginView(TokenObtainPairView):
+    """POST /api/token/ -> access + refresh + datos del usuario. Limitado contra fuerza bruta."""
+    serializer_class = TokenConRolSerializer
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
+
+
+class RegistroView(APIView):
+    """POST /api/auth/registro/ -> crea un usuario (roles operativos únicamente)."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
+
+    def post(self, request):
+        serializer = RegistroSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        usuario = serializer.save()
+        logger.info('Usuario registrado: %s (%s)', usuario.username, usuario.role)
+        return Response(UsuarioSerializer(usuario).data, status=status.HTTP_201_CREATED)
+
+
+class PerfilView(APIView):
+    """GET /api/auth/me/ -> datos del usuario dueño del token."""
+
+    def get(self, request):
+        data = UsuarioSerializer(request.user).data
+        data['role'] = rol_de(request.user)
+        return Response(data)
+
+
+class LogoutView(APIView):
+    """POST /api/auth/logout/ {"refresh": "..."} -> invalida el refresh token (blacklist)."""
+
+    def post(self, request):
+        token = request.data.get('refresh')
+        if not token:
+            return Response({'error': 'Debes enviar el refresh token.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            RefreshToken(token).blacklist()
+        except TokenError:
+            return Response({'error': 'Token inválido o ya expirado.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(status=status.HTTP_205_RESET_CONTENT)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def health_view(request):
+    """GET /api/health/ -> usado por API Gateway / monitoreo para saber si el backend responde."""
+    return Response({'status': 'ok', 'servicio': 'dulcearte-api'})
+
+
+@api_view(['GET'])
+def recursos_view(request):
+    """GET /api/recursos/ -> URLs de recursos estáticos en S3 (prefirmadas si USE_S3=True)."""
+    url = static('core/nuevo_banner.png')
+    if not url.startswith('http'):
+        url = request.build_absolute_uri(url)
+    return Response({'banner': url})
+
+
+# ---------------------------------------------------------------------------
+# Pedidos y Kanban
+# ---------------------------------------------------------------------------
 class PedidoViewSet(viewsets.ModelViewSet):
-    queryset = Pedido.objects.all().order_by('fecha_entrega')
     serializer_class = PedidoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = ('VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN')
+    roles_escritura = ('VENDEDOR', 'DUENO', 'ADMIN')
+    roles_borrado = ('COCINERO', 'DUENO', 'ADMIN')
+    roles_por_accion = {'actualizar_kanban': ('COCINERO', 'DUENO', 'ADMIN')}
+    filterset_fields = ['estado', 'producto']
+    search_fields = ['nombre_cliente', 'detalles_diseno', 'producto__nombre']
+    ordering_fields = ['fecha_entrega', 'creado_en', 'id']
 
-    @transaction.atomic
+    def get_queryset(self):
+        return (Pedido.objects.select_related('producto', 'cliente', 'despacho')
+                .order_by('fecha_entrega'))
+
     def perform_create(self, serializer):
         """
         LÓGICA BOM (Bill of Materials):
         Al registrar un pedido, se descuentan automáticamente los insumos.
+        Si falta stock de cualquier insumo, se rechaza (400) y no se descuenta nada.
         """
-        # 1. Guardar el pedido vinculándolo al cliente logueado
-        pedido = serializer.save(cliente=self.request.user, estado='RECIBIDO')
-        
-        # 2. Buscar la receta (BOM) del producto solicitado
-        receta = RecetaBOM.objects.filter(producto=pedido.producto)
-        
-        # 3. Descontar el stock de cada insumo
-        for item in receta:
-            insumo = item.insumo
-            
-            # Validación opcional: Evitar stock negativo extremo
-            if insumo.stock_actual < item.cantidad_necesaria:
-                raise ValueError(f"Stock insuficiente de {insumo.nombre}. Disponible: {insumo.stock_actual}")
-            
-            insumo.stock_actual -= item.cantidad_necesaria
-            insumo.save()
+        datos = serializer.validated_data
+        try:
+            pedido = servicios.crear_pedido_con_despacho(
+                usuario=self.request.user,
+                producto=datos['producto'],
+                detalles_diseno=datos['detalles_diseno'],
+                fecha_entrega=datos['fecha_entrega'],
+                nombre_cliente=datos.get('nombre_cliente'),
+                direccion_entrega=datos.get('direccion_entrega'),
+            )
+        except servicios.StockInsuficiente as exc:
+            raise ValidationError({'stock': str(exc), 'faltantes': exc.faltantes})
+        serializer.instance = pedido
+        logger.info('Pedido #%s creado por %s', pedido.id, self.request.user.username)
+
+    def perform_destroy(self, instance):
+        servicios.eliminar_pedido(instance)
 
     @action(detail=True, methods=['patch'])
     def actualizar_kanban(self, request, pk=None):
         """
-        Endpoint exclusivo para que los Cocineros muevan tarjetas en el Kanban.
+        Mueve la tarjeta en el Kanban.
         Ej: PATCH /api/pedidos/1/actualizar_kanban/ {"estado": "HORNEADO"}
         """
         pedido = self.get_object()
-        nuevo_estado = request.data.get('estado')
-        
-        estados_validos = dict(Pedido.ESTADOS_KANBAN).keys()
-        if nuevo_estado not in estados_validos:
-            return Response({"error": "Estado no válido para el Kanban"}, status=status.HTTP_400_BAD_REQUEST)
-        
-        pedido.estado = nuevo_estado
-        pedido.save()
-        return Response(PedidoSerializer(pedido).data)
+        serializer = KanbanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        nuevo_estado = serializer.validated_data['estado']
 
-# --- Otras Vistas Básicas ---
+        if nuevo_estado == 'DESPACHADO':
+            return Response(
+                {'error': 'El estado DESPACHADO solo se asigna al confirmar la entrega.'},
+                status=status.HTTP_400_BAD_REQUEST)
+        if pedido.estado == 'DESPACHADO':
+            return Response({'error': 'El pedido ya fue entregado.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        pedido.estado = nuevo_estado
+        pedido.save(update_fields=['estado'])
+        return Response(PedidoSerializer(pedido, context={'request': request}).data)
+
+
+# ---------------------------------------------------------------------------
+# Inventario, productos y recetas
+# ---------------------------------------------------------------------------
 class InsumoViewSet(viewsets.ModelViewSet):
     queryset = Insumo.objects.all()
     serializer_class = InsumoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = ('COCINERO', 'DUENO', 'ADMIN')
+    roles_escritura = ('COCINERO', 'DUENO', 'ADMIN')
+    roles_borrado = ('COCINERO', 'DUENO', 'ADMIN')
+    search_fields = ['nombre']
+    ordering_fields = ['nombre', 'stock_actual']
+
+    @action(detail=True, methods=['post'])
+    def reabastecer(self, request, pk=None):
+        """POST /api/insumos/{id}/reabastecer/ {"cantidad": 5}"""
+        serializer = ReabastecerSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            insumo = Insumo.objects.select_for_update().get(pk=self.get_object().pk)
+            insumo.stock_actual += serializer.validated_data['cantidad']
+            insumo.save(update_fields=['stock_actual'])
+        return Response(InsumoSerializer(insumo).data)
+
+    def destroy(self, request, *args, **kwargs):
+        insumo = self.get_object()
+        if RecetaBOM.objects.filter(insumo=insumo).exists():
+            return Response(
+                {'error': 'El insumo está en una o más recetas. Quítalo de las recetas antes de eliminarlo.'},
+                status=status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
+
 
 class ProductoViewSet(viewsets.ModelViewSet):
-    queryset = Producto.objects.all()
+    queryset = Producto.objects.prefetch_related('ingredientes__insumo')
     serializer_class = ProductoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = TODOS
+    roles_escritura = GESTION
+    roles_borrado = GESTION
+    search_fields = ['nombre']
 
+    def destroy(self, request, *args, **kwargs):
+        producto = self.get_object()
+        if producto.pedido_set.exists():
+            return Response({'error': 'El producto tiene pedidos asociados y no puede eliminarse.'},
+                            status=status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
+
+
+class RecetaBOMViewSet(viewsets.ModelViewSet):
+    queryset = RecetaBOM.objects.select_related('insumo', 'producto')
+    serializer_class = RecetaBOMSerializer
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = ('VENDEDOR', 'COCINERO', 'DUENO', 'ADMIN')
+    roles_escritura = GESTION
+    roles_borrado = GESTION
+    filterset_fields = ['producto', 'insumo']
+
+
+class UsuarioViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """GET /api/usuarios/?role=REPARTIDOR -> para asignar despachos (solo gestión)."""
+    queryset = User.objects.filter(is_active=True).order_by('username')
+    serializer_class = UsuarioSerializer
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = GESTION
+    filterset_fields = ['role']
+
+
+# ---------------------------------------------------------------------------
+# Despachos
+# ---------------------------------------------------------------------------
 class DespachoViewSet(viewsets.ModelViewSet):
-    queryset = Despacho.objects.all()
     serializer_class = DespachoSerializer
-    permission_classes = [IsAuthenticated]
-    
-    # Permite recibir archivos de imagen en la petición
-    parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated, PermisoPorRol]
+    roles_lectura = ('REPARTIDOR', 'DUENO', 'ADMIN')
+    roles_escritura = GESTION
+    roles_borrado = GESTION
+    roles_por_accion = {'confirmar_entrega': ('REPARTIDOR', 'DUENO', 'ADMIN')}
+    filterset_fields = ['confirmacion_firma', 'pedido__estado', 'repartidor']
+
+    # JSON para crear/editar y multipart para subir la foto del comprobante
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get_queryset(self):
+        qs = Despacho.objects.select_related('pedido__producto', 'repartidor').order_by('pedido__fecha_entrega')
+        if getattr(self, 'swagger_fake_view', False):   # generación de la documentación Swagger
+            return qs.none()
+        # Autorización a nivel de objeto: un repartidor solo ve sus rutas o las no asignadas.
+        if rol_de(self.request.user) == 'REPARTIDOR':
+            qs = qs.filter(Q(repartidor=self.request.user) | Q(repartidor__isnull=True))
+        return qs
 
     @action(detail=True, methods=['patch'])
     def confirmar_entrega(self, request, pk=None):
         """
-        Endpoint para el Repartidor.
-        Sube la foto del comprobante y marca el pedido como DESPACHADO.
+        Sube la foto del comprobante y/o la firma y marca el pedido como DESPACHADO.
+        multipart: foto_comprobante=<archivo>   |   JSON: {"firma_base64": "data:image/png;base64,..."}
         """
         despacho = self.get_object()
-        
-        # Validar rol (Opcional, pero otorga puntos en seguridad)
-        if request.user.role != 'REPARTIDOR':
-            return Response({"error": "Solo los repartidores pueden confirmar despachos."}, status=status.HTTP_403_FORBIDDEN)
-        
-        foto = request.FILES.get('foto_comprobante')
-        if not foto:
-            return Response({"error": "Es obligatorio adjuntar la foto_comprobante para cerrar el despacho."}, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Actualizar Despacho
-        despacho.foto_comprobante = foto
-        despacho.confirmacion_firma = True
-        despacho.repartidor = request.user
-        despacho.save()
+        serializer = ConfirmarEntregaSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-        # Actualizar Tablero Kanban del Pedido automáticamente
-        pedido = despacho.pedido
-        pedido.estado = 'DESPACHADO'
-        pedido.save()
+        try:
+            servicios.confirmar_entrega(
+                despacho, request.user,
+                foto=serializer.validated_data.get('foto_comprobante'),
+                firma=serializer.validated_data.get('firma_base64'),
+            )
+        except servicios.OperacionNoPermitida as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
+        logger.info('Despacho #%s confirmado por %s', despacho.id, request.user.username)
         return Response({
-            "mensaje": "Despacho confirmado exitosamente. Kanban actualizado.",
-            "despacho_id": despacho.id,
-            "pedido_estado": pedido.estado
+            'mensaje': 'Despacho confirmado exitosamente. Kanban actualizado.',
+            'despacho': DespachoSerializer(despacho, context={'request': request}).data,
+            'pedido_estado': despacho.pedido.estado,
         }, status=status.HTTP_200_OK)

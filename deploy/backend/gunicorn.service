@@ -1,0 +1,22 @@
+# /etc/systemd/system/gunicorn.service  (EC2 BACKEND)
+[Unit]
+Description=Gunicorn - Dulce Arte API (Django REST Framework)
+After=network.target
+
+[Service]
+User=ubuntu
+Group=www-data
+WorkingDirectory=/home/ubuntu/apps/DulceArte
+# Las credenciales se cargan desde .env (chmod 600), no desde el código
+EnvironmentFile=/home/ubuntu/apps/DulceArte/.env
+ExecStart=/home/ubuntu/apps/venv/bin/gunicorn \
+    --workers 3 \
+    --umask 007 \
+    --bind unix:/home/ubuntu/apps/dulcearte.sock \
+    --access-logfile /home/ubuntu/apps/DulceArte/logs/gunicorn-access.log \
+    --error-logfile /home/ubuntu/apps/DulceArte/logs/gunicorn-error.log \
+    config.wsgi:application
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
