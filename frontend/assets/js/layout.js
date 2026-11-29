@@ -19,6 +19,7 @@
         { href: 'catalogo.html', icono: 'bi-cake2-fill', texto: 'Catálogo', roles: ['COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'inventario.html', icono: 'bi-box-seam-fill', texto: 'Inventario (BOM)', roles: ['COCINERO', 'DUENO', 'ADMIN'] },
         { href: 'despachos.html', icono: 'bi-truck-front-fill', texto: 'Despachos', roles: ['REPARTIDOR', 'DUENO', 'ADMIN'] },
+        { href: 'usuarios.html', icono: 'bi-people-fill', texto: 'Usuarios', roles: ['ADMIN'] },
     ];
 
     function puede(rol, roles) { return roles.includes(rol); }

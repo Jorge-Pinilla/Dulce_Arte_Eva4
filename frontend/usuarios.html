@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dulce Arte - Usuarios</title>
+    <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/css/dulcearte.css">
+</head>
+<body class="d-flex flex-column min-vh-100">
+    <main class="container-fluid px-4 flex-grow-1 my-3">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+            <div>
+                <h2 class="fw-bold text-dark mb-1">👥 Mantenedor de Usuarios</h2>
+                <p class="text-muted mb-0">Crea, edita, desactiva o elimina cuentas del personal. Solo visible para administradores.</p>
+            </div>
+            <button type="button" class="btn btn-primary shadow-sm rounded-pill" id="btnNuevoUsuario">
+                ✨ Agregar Usuario
+            </button>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <input type="search" id="buscarUsuario" class="form-control rounded-input" style="max-width: 320px;" placeholder="🔍 Buscar por usuario, nombre o correo...">
+            <select id="filtroRol" class="form-select rounded-input" style="max-width: 240px;">
+                <option value="">Todos los roles</option>
+                <option value="ADMIN">Administrador</option>
+                <option value="DUENO">Dueño / Administración</option>
+                <option value="VENDEDOR">Vendedor</option>
+                <option value="COCINERO">Cocinero / Taller</option>
+                <option value="REPARTIDOR">Repartidor / Despachos</option>
+            </select>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-dark text-white" style="background-color: #270b25 !important;">
+                        <tr>
+                            <th class="py-3 px-4">Usuario</th>
+                            <th class="py-3">Nombre</th>
+                            <th class="py-3">Correo</th>
+                            <th class="py-3">Rol</th>
+                            <th class="py-3">Estado</th>
+                            <th class="py-3">Último acceso</th>
+                            <th class="py-3 text-end px-4">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaUsuarios">
+                        <tr><td colspan="7" class="text-center py-4 text-muted">Cargando usuarios desde la API...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Modal: Crear / Editar usuario -->
+        <div class="modal fade" id="usuarioModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark" id="usuarioModalTitulo">✨ Nuevo Usuario</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form id="formUsuario" novalidate autocomplete="off">
+                        <div class="modal-body px-4 py-3">
+                            <div class="alert alert-danger rounded-3 small p-2 mb-3 d-none" id="errorUsuario"></div>
+                            <input type="hidden" id="usuarioId">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioUsername">Nombre de usuario</label>
+                                    <input type="text" id="usuarioUsername" class="form-control rounded-input" placeholder="Ej: vendedor_juan" required minlength="3" maxlength="150" autocomplete="off">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioEmail">Correo electrónico</label>
+                                    <input type="email" id="usuarioEmail" class="form-control rounded-input" placeholder="usuario@dulcearte.cl" required>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioNombre">Nombre</label>
+                                    <input type="text" id="usuarioNombre" class="form-control rounded-input" maxlength="150">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioApellido">Apellido</label>
+                                    <input type="text" id="usuarioApellido" class="form-control rounded-input" maxlength="150">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioRol">Rol / Cargo</label>
+                                    <select id="usuarioRol" class="form-select rounded-input" required>
+                                        <option value="VENDEDOR">Vendedor (Pedidos y Kanban)</option>
+                                        <option value="COCINERO">Cocinero / Taller (Kanban, Catálogo e Inventario)</option>
+                                        <option value="REPARTIDOR">Repartidor / Despachos</option>
+                                        <option value="DUENO">Dueño / Administración</option>
+                                        <option value="ADMIN">Administrador (acceso total + usuarios)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label fw-semibold" for="usuarioPassword">Contraseña</label>
+                                    <input type="password" id="usuarioPassword" class="form-control rounded-input" minlength="8" autocomplete="new-password">
+                                    <small class="text-muted" id="ayudaPassword">Mínimo 8 caracteres, no solo números ni una clave común.</small>
+                                </div>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="usuarioActivo" checked>
+                                <label class="form-check-label fw-semibold" for="usuarioActivo">Cuenta activa</label>
+                                <div class="small text-muted">Una cuenta inactiva no puede iniciar sesión, pero conserva sus pedidos e historial.</div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-outline-secondary px-4 rounded-pill fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary px-4 rounded-pill fw-semibold shadow-sm" id="btnGuardarUsuario">Guardar Usuario</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal: Confirmar eliminación -->
+        <div class="modal fade" id="eliminarUsuarioModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 pb-0 pt-4 px-4">
+                        <h5 class="modal-title fw-bold text-dark">Confirmar eliminación</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body px-4 py-3 text-secondary fs-6" id="eliminarUsuarioTexto"></div>
+                    <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-outline-secondary px-4 rounded-pill fw-semibold" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="button" class="btn btn-danger px-4 rounded-pill fw-semibold" id="btnEliminarUsuario">Eliminar</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/layout.js"></script>
+    <script src="assets/js/pages/usuarios.js"></script>
+</body>
+</html>

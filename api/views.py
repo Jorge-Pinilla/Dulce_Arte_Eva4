@@ -22,7 +22,8 @@ from .permissions import GESTION, TODOS, PermisoPorRol, rol_de
 from .serializers import (
     ConfirmarEntregaSerializer, DespachoSerializer, InsumoSerializer, KanbanSerializer,
     PedidoSerializer, ProductoSerializer, ReabastecerSerializer, RecetaBOMSerializer,
-    RegistroSerializer, TokenConRolSerializer, UsuarioSerializer,
+    RegistroSerializer, TokenConRolSerializer, UsuarioAdminSerializer, UsuarioSerializer,
+    admins_activos,
 )
 
 logger = logging.getLogger('dulcearte')
@@ -218,13 +219,51 @@ class RecetaBOMViewSet(viewsets.ModelViewSet):
     filterset_fields = ['producto', 'insumo']
 
 
-class UsuarioViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
-    """GET /api/usuarios/?role=REPARTIDOR -> para asignar despachos (solo gestión)."""
-    queryset = User.objects.filter(is_active=True).order_by('username')
-    serializer_class = UsuarioSerializer
+class UsuarioViewSet(viewsets.ModelViewSet):
+    """
+    Mantenedor de usuarios: crear, editar, desactivar y eliminar (solo ADMIN).
+    El Dueño solo puede LISTAR repartidores, para asignar despachos.
+    """
+    serializer_class = UsuarioAdminSerializer
     permission_classes = [IsAuthenticated, PermisoPorRol]
     roles_lectura = GESTION
-    filterset_fields = ['role']
+    roles_escritura = ('ADMIN',)
+    roles_borrado = ('ADMIN',)
+    filterset_fields = ['role', 'is_active']
+    search_fields = ['username', 'email', 'first_name', 'last_name']
+    ordering_fields = ['username', 'date_joined', 'last_login']
+
+    def get_queryset(self):
+        qs = User.objects.order_by('username')
+        if rol_de(self.request.user) != 'ADMIN':
+            # Dueño: solo repartidores activos (para el selector de despachos)
+            qs = qs.filter(role='REPARTIDOR', is_active=True)
+        return qs
+
+    def perform_create(self, serializer):
+        usuario = serializer.save()
+        logger.info('Usuario %s (%s) creado por %s', usuario.username, usuario.role, self.request.user.username)
+
+    def perform_update(self, serializer):
+        usuario = serializer.save()
+        logger.info('Usuario %s actualizado por %s', usuario.username, self.request.user.username)
+
+    def destroy(self, request, *args, **kwargs):
+        usuario = self.get_object()
+        if usuario.pk == request.user.pk:
+            return Response({'error': 'No puedes eliminar tu propia cuenta.'}, status=status.HTTP_400_BAD_REQUEST)
+        if usuario.is_superuser:
+            return Response({'error': 'Un superusuario solo se elimina desde el panel /admin/.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if usuario.role == 'ADMIN' and admins_activos(excluir=usuario.pk) == 0:
+            return Response({'error': 'Debe quedar al menos un administrador activo.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if usuario.pedidos.exists():
+            # Pedido.cliente usa CASCADE: borrar al usuario borraría sus pedidos.
+            return Response({'error': 'El usuario tiene pedidos registrados. Desactívalo en lugar de eliminarlo.'},
+                            status=status.HTTP_409_CONFLICT)
+        logger.info('Usuario %s eliminado por %s', usuario.username, request.user.username)
+        return super().destroy(request, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------

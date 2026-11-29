@@ -31,9 +31,12 @@
         { href: 'despachos.html', icono: 'bi-truck-front-fill', titulo: 'Rutas de Despacho',
           texto: 'Módulo para repartidores con carga de comprobantes fotográficos, firmas digitales y gestión de entregas listos.',
           roles: ['REPARTIDOR', 'DUENO', 'ADMIN'] },
+        { href: 'usuarios.html', icono: 'bi-people-fill', titulo: 'Usuarios',
+          texto: 'Crea cuentas para el personal, asigna roles (incluido otros administradores), desactiva o elimina usuarios.',
+          roles: ['ADMIN'] },
     ];
     const visibles = modulos.filter(m => puede(m.roles));
-    const columna = visibles.length === 4 ? 'col-md-6 col-xl-3' : 'col-md-4';
+    const columna = visibles.length >= 4 ? 'col-md-6 col-xl-4' : 'col-md-4';
     document.getElementById('modulos').innerHTML = visibles.map(m => `
         <div class="${columna}">
             <a href="${m.href}" class="text-decoration-none">

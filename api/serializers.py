@@ -4,8 +4,9 @@ import uuid
 from decimal import Decimal
 
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -27,6 +28,88 @@ class UsuarioSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'email', 'first_name', 'last_name', 'role', 'role_display']
         read_only_fields = fields
 
+class UsuarioAdminSerializer(serializers.ModelSerializer):
+    """
+    Mantenedor de usuarios (solo ADMIN).
+    - La contraseña es de solo escritura: obligatoria al crear, opcional al editar.
+    - Siempre se guarda con hash (create_user / set_password), nunca en texto plano.
+    """
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True,
+                                     style={'input_type': 'password'})
+    role_display = serializers.CharField(source='get_role_display', read_only=True)
+    es_superusuario = serializers.BooleanField(source='is_superuser', read_only=True)
+    email = serializers.EmailField(required=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'role', 'role_display',
+                  'is_active', 'es_superusuario', 'password', 'last_login', 'date_joined']
+        read_only_fields = ['last_login', 'date_joined']
+
+    def validate_username(self, valor):
+        valor = valor.strip()
+        if len(valor) < 3:
+            raise serializers.ValidationError('El usuario debe tener al menos 3 caracteres.')
+        repetido = User.objects.filter(username__iexact=valor)
+        if self.instance is not None:
+            repetido = repetido.exclude(pk=self.instance.pk)
+        if repetido.exists():
+            raise serializers.ValidationError('Ya existe un usuario con ese nombre.')
+        return valor
+
+    def validate(self, attrs):
+        password = attrs.get('password') or ''
+        if self.instance is None and not password:
+            raise serializers.ValidationError({'password': 'La contraseña es obligatoria al crear un usuario.'})
+        if password:
+            candidato = User(
+                username=attrs.get('username', getattr(self.instance, 'username', '')),
+                email=attrs.get('email', getattr(self.instance, 'email', '')),
+                first_name=attrs.get('first_name', getattr(self.instance, 'first_name', '')),
+            )
+            try:
+                validate_password(password, user=candidato)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError({'password': list(exc.messages)})
+
+        # Reglas que evitan dejar el sistema sin administrador
+        solicitante = self.context['request'].user
+        if self.instance is not None:
+            nuevo_rol = attrs.get('role', self.instance.role)
+            activo = attrs.get('is_active', self.instance.is_active)
+            if self.instance.pk == solicitante.pk and (not activo or (nuevo_rol != 'ADMIN' and not self.instance.is_superuser)):
+                raise serializers.ValidationError('No puedes quitarte el rol de administrador ni desactivar tu propia cuenta.')
+            era_admin = self.instance.role == 'ADMIN' or self.instance.is_superuser
+            sigue_admin = (nuevo_rol == 'ADMIN' or self.instance.is_superuser) and activo
+            if era_admin and not sigue_admin and admins_activos(excluir=self.instance.pk) == 0:
+                raise serializers.ValidationError('Debe quedar al menos un administrador activo.')
+        return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.is_superuser:  # un superusuario siempre actúa como ADMIN
+            data['role'], data['role_display'] = 'ADMIN', 'Administrador'
+        return data
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        return User.objects.create_user(password=password, **validated_data)
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', '')
+        instance = super().update(instance, validated_data)
+        if password:
+            instance.set_password(password)
+            instance.save(update_fields=['password'])
+        return instance
+
+
+def admins_activos(excluir=None):
+    """Cantidad de administradores activos (rol ADMIN o superusuario)."""
+    qs = User.objects.filter(is_active=True).filter(models.Q(role='ADMIN') | models.Q(is_superuser=True))
+    if excluir is not None:
+        qs = qs.exclude(pk=excluir)
+    return qs.count()
 
 class RegistroSerializer(serializers.ModelSerializer):
     """Registro público. La contraseña se valida y se guarda con hash (set_password)."""
