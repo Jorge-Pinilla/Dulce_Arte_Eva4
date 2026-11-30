@@ -496,3 +496,17 @@
     .nav-pill-wrapper .nav-link i { display: none; }
     .nav-pill-wrapper .nav-link { padding: 0.45rem 0.7rem !important; }
 }
+
+
+/* Modal con <form> entre .modal-content y .modal-body: que el cuerpo haga scroll y el pie quede visible */
+.modal-dialog-scrollable .modal-content > form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+.modal-dialog-scrollable .modal-content > form > .modal-body {
+    overflow-y: auto;
+    min-height: 0;
+}

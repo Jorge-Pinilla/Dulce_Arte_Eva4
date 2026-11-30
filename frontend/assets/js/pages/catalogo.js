@@ -56,41 +56,63 @@
     async function cargar() {
         try {
             [tortas, insumos] = await Promise.all([DA.api('/api/productos/'), DA.api('/api/insumos/')]);
+            pintarListaInsumos();
             pintar();
         } catch (err) {
             lista.innerHTML = `<div class="col-12 text-center py-5 text-danger">${DA.esc(err.message)}</div>`;
         }
     }
 
-    // ---------- Filas de ingredientes ----------
-    function agregarFila(insumoId = '', cantidad = '') {
+    // ---------- Filas de ingredientes (con buscador de insumos) ----------
+    // Una sola <datalist> compartida: el navegador filtra las opciones mientras se escribe.
+    const datalist = document.createElement('datalist');
+    datalist.id = 'listaInsumos';
+    document.getElementById('formTorta').appendChild(datalist);
+
+    function pintarListaInsumos() {
+        datalist.innerHTML = insumos.map(i =>
+            `<option value="${DA.esc(i.nombre)}">stock: ${DA.esc(i.stock_actual)} ${DA.esc(i.unidad_medida)}</option>`).join('');
+    }
+
+    function buscarInsumo(texto) {
+        const nombre = texto.trim().toLowerCase();
+        return insumos.find(i => i.nombre.toLowerCase() === nombre) || null;
+    }
+
+    function agregarFila(insumoId = '', cantidad = '', enfocar = false) {
         const fila = document.createElement('div');
         fila.className = 'fila-ingrediente d-flex align-items-center gap-2';
         fila.innerHTML = `
-            <select class="form-select form-select-sm rounded-3 sel-insumo" required>
-                <option value="">Selecciona un insumo...</option>
-                ${insumos.map(i => `<option value="${i.id}" data-unidad="${DA.esc(i.unidad_medida)}">${DA.esc(i.nombre)} (stock: ${DA.esc(i.stock_actual)} ${DA.esc(i.unidad_medida)})</option>`).join('')}
-            </select>
+            <input type="text" class="form-control form-control-sm rounded-3 inp-insumo" list="listaInsumos"
+                placeholder="Escribe para buscar un insumo..." autocomplete="off" required>
             <input type="number" class="form-control form-control-sm rounded-3 inp-cantidad" style="max-width: 110px;" min="0.01" step="0.01" placeholder="Cantidad" required>
             <span class="small text-muted lbl-unidad" style="min-width: 62px;"></span>
             <button type="button" class="btn btn-sm btn-outline-danger rounded-circle btn-quitar" title="Quitar ingrediente"><i class="bi bi-x-lg"></i></button>`;
-        const select = fila.querySelector('.sel-insumo');
+        const campo = fila.querySelector('.inp-insumo');
         const unidad = fila.querySelector('.lbl-unidad');
-        select.value = String(insumoId);
+        const inicial = insumos.find(i => String(i.id) === String(insumoId));
+        campo.value = inicial ? inicial.nombre : '';
         fila.querySelector('.inp-cantidad').value = cantidad;
-        const actualizarUnidad = () => {
-            unidad.textContent = select.selectedOptions[0]?.dataset.unidad || '';
+        const actualizar = () => {
+            const insumo = buscarInsumo(campo.value);
+            unidad.textContent = insumo ? insumo.unidad_medida : '';
+            campo.classList.toggle('is-invalid', campo.value.trim() !== '' && !insumo);
         };
-        select.addEventListener('change', actualizarUnidad);
-        actualizarUnidad();
+        campo.addEventListener('input', actualizar);
+        campo.addEventListener('change', actualizar);
+        actualizar();
         filas.appendChild(fila);
+        if (enfocar) {
+            fila.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            campo.focus();
+        }
     }
 
     filas.addEventListener('click', e => {
         const boton = e.target.closest('.btn-quitar');
         if (boton) boton.closest('.fila-ingrediente').remove();
     });
-    document.getElementById('btnAgregarIngrediente').addEventListener('click', () => agregarFila());
+    document.getElementById('btnAgregarIngrediente').addEventListener('click', () => agregarFila('', '', true));
 
     function abrirFormulario(torta = null) {
         seleccionada = torta;
@@ -131,14 +153,31 @@
     document.getElementById('formTorta').addEventListener('submit', async e => {
         e.preventDefault();
         errorBox.classList.add('d-none');
-        const receta = [...filas.querySelectorAll('.fila-ingrediente')].map(f => ({
-            insumo: Number(f.querySelector('.sel-insumo').value),
-            cantidad_necesaria: f.querySelector('.inp-cantidad').value,
-        }));
-        if (!receta.length || receta.some(r => !r.insumo || !(Number(r.cantidad_necesaria) > 0))) {
-            errorBox.textContent = 'Completa cada ingrediente con un insumo y una cantidad mayor a 0.';
+        const filasActuales = [...filas.querySelectorAll('.fila-ingrediente')];
+        if (!filasActuales.length) {
+            errorBox.textContent = 'Agrega al menos un ingrediente a la receta.';
             errorBox.classList.remove('d-none');
             return;
+        }
+        const receta = [];
+        for (const f of filasActuales) {
+            const campo = f.querySelector('.inp-insumo');
+            const insumo = buscarInsumo(campo.value);
+            const cantidad = f.querySelector('.inp-cantidad').value;
+            if (!insumo) {
+                campo.classList.add('is-invalid');
+                errorBox.textContent = `"${campo.value || '(vacío)'}" no es un insumo válido. Elige uno de la lista.`;
+                errorBox.classList.remove('d-none');
+                campo.focus();
+                return;
+            }
+            if (!(Number(cantidad) > 0)) {
+                errorBox.textContent = `Ingresa una cantidad mayor a 0 para "${insumo.nombre}".`;
+                errorBox.classList.remove('d-none');
+                f.querySelector('.inp-cantidad').focus();
+                return;
+            }
+            receta.push({ insumo: insumo.id, cantidad_necesaria: cantidad });
         }
         const cuerpo = {
             nombre: document.getElementById('tortaNombre').value.trim(),
